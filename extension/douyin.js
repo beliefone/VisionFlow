@@ -98,7 +98,7 @@
     renderCue();
     placeStrip();
   });
-  function quickStatus({status,social,deniedAction,cue}){
+  function quickStatus({status,social,nodOnly,deniedAction,cue}){
     if(status==='hand'){
       lastCue=cue||'';
       renderCue();
@@ -116,7 +116,7 @@
     const shadow=strip.attachShadow({mode:'closed'});
     const panel=document.createElement('div');
     panel.style.cssText='display:flex;align-items:center;gap:9px;padding:6px 9px;border-radius:12px;background:#0a171eee;color:#88f6d8;font:12px system-ui;box-shadow:0 3px 10px #0003';
-    panel.textContent=status==='loading'?'视动 · 启动中':'● 视动';
+    panel.textContent=status==='loading'?'视动 · 启动中':nodOnly?(vfSite(location.href)?.seek?'● 点头快进':'● 点头换片'):'● 视动';
     const control=(text,op)=>{
       const b=document.createElement('button');
       b.textContent=text;
@@ -129,7 +129,7 @@
       panel.append(b);
     };
     if(status==='on')control('控制台','panel');
-    if(status==='on' && vfSite(location.href)?.social)control(social?'关闭点赞收藏':'开启点赞收藏','social');
+    if(status==='on' && !nodOnly && vfSite(location.href)?.social)control(social?'关闭点赞收藏':'开启点赞收藏','social');
     control('停止','stop');
     handHint=document.createElement('div');
     handHint.hidden=true;

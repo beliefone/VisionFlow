@@ -16,7 +16,7 @@ def build(firefox=False):
         manifest.pop('minimum_chrome_version')
         manifest['permissions']=['storage','activeTab']
         manifest['background']={'scripts':['panel.js']}
-        manifest['action']['default_title']='打开视动手势控制台'
+        manifest['action']['default_title']='打开视动控制台'
         manifest['browser_specific_settings']={'gecko':{
             'id':'visionflow@beliefone.github.io','strict_min_version':'140.0',
             'data_collection_permissions':{'required':['none']}

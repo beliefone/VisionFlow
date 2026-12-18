@@ -18,7 +18,9 @@ let locked=false, revision=0, lastResult=-Infinity;
 const isExtension=!!vfAPI?.runtime?.id;
 const panelOnly=isExtension && !vfAPI.runtime.getManifest().permissions.includes('offscreen');
 const actionName=action=>vfAction(site,action,actions[action]);
-const targetLabel=()=>site?.seek?'后退 / 快进 10 秒':canSocial?'允许点赞和收藏':'仅播放与切换';
+const nodOnly=()=>$('controlMode').value==='nod';
+const nodHint='自然平视约半秒，轻轻低头再回正。';
+const targetLabel=()=>nodOnly()?'仅点头 · '+actionName('next'):site?.seek?'后退 / 快进 10 秒':canSocial?'允许点赞和收藏':'仅播放与切换';
 
 function releaseModels(){
   modelPromise?.then(m=>m.close(),()=>{});
@@ -45,24 +47,42 @@ function suspend(value){
   show('lock',locked?'恢复控制':'暂停控制');
   show('mode',locked?'控制已暂停':'已连接'+site.name);
   setDecision(locked?'控制已暂停':'请恢复自然姿态',locked?'仅预览':'准备中');
-  setHint(locked?'已暂停发送指令，调整完成后点击恢复控制。':'放下手片刻即可开始控制。');
+  setHint(locked?'已暂停发送指令，调整完成后点击恢复控制。':nodOnly()?nodHint:'放下手片刻即可开始控制。');
 }
 $('lock').onclick=()=>suspend(!locked);
 const cooldownOptions=()=>({pointCooldown:+$('pointCooldown').value,gestureCooldown:+$('gestureCooldown').value});
 function saveSettings(){
   try{
     localStorage.setItem('vf-settings',JSON.stringify({
-      hold:+$('duration').value,...cooldownOptions(),autoPause:$('autoPause').checked,backend:$('backend').value
+      controlMode:$('controlMode').value,hold:+$('duration').value,...cooldownOptions(),autoPause:$('autoPause').checked,backend:$('backend').value
     }));
     return true;
   }catch{return false}
 }
 function applySettings(config=controlSettings()){
+  $('controlMode').value=config.controlMode;
   $('duration').value=config.hold;
   $('pointCooldown').value=config.pointCooldown;
   $('gestureCooldown').value=config.gestureCooldown;
   $('autoPause').checked=config.autoPause;
   $('backend').value=config.backend;
+}
+function showMode(){
+  const nod=nodOnly();
+  document.body.classList.toggle('nodOnly',nod);
+  $('handControls').hidden=$('handGuide').hidden=nod;
+  $('nodControls').hidden=$('nodGuide').hidden=!nod;
+  if(nod){
+    canSocial=false;
+    $('social').checked=false;
+    show('permissions','点赞收藏未开启');
+    $('permissions').classList.remove('allowed');
+  }
+  if(mirror || target!==null)show('target',targetLabel());
+  if(!kind || kind==='demo'){
+    if(!kind)show('screenLabel',nod?'点头示意':'手势示意');
+    draw();
+  }
 }
 applySettings(readControlSettings());
 $('backend').onchange=()=>{
@@ -75,7 +95,7 @@ if(isExtension){
   const displayOverlay=mode=>{
     overlay.value=panelOnly && mode==='controls'?'hidden':mode;
     show('overlayHint',panelOnly?'只影响视频页提示':overlay.value==='hidden'?
-      '右键扩展图标打开控制台':overlay.value==='controls'?'隐藏手势和操作提示':'显示手势和操作提示');
+      '右键扩展图标打开控制台':overlay.value==='controls'?'隐藏识别和操作提示':'显示识别和操作提示');
   };
   await vfWatchOverlay(displayOverlay);
   $('overlayOptions').hidden=false;
@@ -143,11 +163,11 @@ function confirmAccess(id,destination=site){
   const dialog=$('confirm'),rev=revision;
   if(dialog.open)return;
   show('confirmTitle','连接'+destination.name);
-  $('socialOptions').hidden=!destination.social;
+  $('socialOptions').hidden=nodOnly()||!destination.social;
   $('social').checked=canSocial;dialog.returnValue='cancel';
   dialog.onclose=()=>{
     if(dialog.returnValue!=='ok'||rev!==revision)return;
-    target=id;site=destination;showGestureSettings();canSocial=!!site.social && $('social').checked;
+    target=id;site=destination;showGestureSettings();canSocial=!nodOnly() && !!site.social && $('social').checked;
     $('permissions').hidden=!site.social;
     show('tryPrev',site.seek?'后退 10 秒':'试切上一条');
     show('tryNext',site.seek?'快进 10 秒':'试切下一条');
@@ -166,7 +186,7 @@ $('permissions').onclick=()=>{
 };
 for(const [id,action] of [['tryPrev','prev'],['tryNext','next']]){
   $(id).onclick=async()=>{
-    if(target===null||locked||kind!=='camera')return;
+    if(nodOnly()||target===null||locked||kind!=='camera')return;
     const rev=revision;
     $('tryPrev').disabled=$('tryNext').disabled=true;
     engine.reset();engine.startCooldown(performance.now(),true,cooldownOptions());
@@ -178,10 +198,11 @@ for(const [id,action] of [['tryPrev','prev'],['tryNext','next']]){
 const axisSelect=$('switchAxis');
 try{axisSelect.value=switchAxis(localStorage.getItem('vf-switchAxis'))}catch{}
 const activeAxis=()=>switchAxis(axisSelect.value,site);
-const gestureOptions=()=>({...cooldownOptions(),fingerLevel:$('fingerLevel').value,switchAxis:activeAxis()});
+const gestureOptions=()=>({controlMode:$('controlMode').value,...cooldownOptions(),fingerLevel:$('fingerLevel').value,switchAxis:activeAxis()});
 $('guide').onclick=()=>{
   $('mapping').replaceChildren();
-  for(const [,name,action] of commandsForAxis(activeAxis())){
+  const mapping=nodOnly()?[['head','点头','next']]:commandsForAxis(activeAxis());
+  for(const [,name,action] of mapping){
     const row=document.createElement('div');
     row.innerHTML='<span>'+name+'</span><b>'+actionName(action)+'</b>';
     $('mapping').append(row);
@@ -214,6 +235,16 @@ showGestureSettings();
 for(const id of ['duration','pointCooldown','gestureCooldown']){
   $(id).oninput=()=>{showGestureSettings();settingsChanged()};
 }
+$('controlMode').onchange=()=>{
+  showMode();
+  displayRows({});
+  const saved=saveSettings();
+  if(target!==null)suspend(locked);
+  else {engine.arm();resetDecision()}
+  if(kind==='demo')setHint(nodOnly()?'模拟点头一次切换。未启用摄像头。':'轮播手势动作。未启用摄像头。');
+  else if(!locked)setHint(nodOnly()?nodHint:'已切回手势版，请先放下手。');
+  if(!saved)setHint('模式未能保存，请检查浏览器存储设置。');
+};
 const resetDialog=$('resetDialog');
 $('resetSettings').onclick=()=>{
   resetDialog.returnValue='cancel';
@@ -224,7 +255,7 @@ resetDialog.onclose=async()=>{
   const button=$('resetSettings');
   button.disabled=true;
   try{
-    applySettings();
+    applySettings();showMode();
     axisSelect.value='horizontal';level.value='sensitive';
     $('winNext').value='key';
     $('social').checked=false;
@@ -248,6 +279,10 @@ resetDialog.onclose=async()=>{
   }finally{button.disabled=false}
 };
 function displayRows(rows){
+  if(nodOnly()){
+    $('nodStatus').querySelector('span').textContent=rows.head?.name||(kind?'请自然平视':'等待输入');
+    return;
+  }
   const r=rows.hand;
   $('hand').querySelector('span').textContent=r?r.name+(r.release?' · 请先放松':
     typeof r.value==='number'?'  '+Math.round(r.value*100)+'%':''):kind?'未检测到':'等待输入';
@@ -273,13 +308,15 @@ $('export').onclick=()=>{
 async function resolve({action,events},reported){
   const rev=revision;lastResult=performance.now();
   const name=actionName(action)||'指令冲突', symbols={like:'♡',next:'↓',prev:'↑',save:'☆',clearSocial:'↶',play:'▷',pause:'Ⅱ'};
+  const fromNod=events[0]?.mode==='head';
   const entry=[new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,-1),
-    labels[kind],events.map(e=>e.name).join(' + '),name,'仅模拟',$('duration').value,
-    fingerSettings(+$('duration').value,level.value).pointMs];
+    labels[kind],events.map(e=>e.name).join(' + '),name,'仅模拟',fromNod?'':$('duration').value,
+    fromNod?'':fingerSettings(+$('duration').value,level.value).pointMs];
   logs.push(entry);
   if(reported!==undefined)entry[4]=reported;
   else if(action==='conflict')entry[4]='未执行';
   else if(kind==='camera'&&target!==null){
+    if(nodOnly()!==fromNod || (nodOnly() && action!=='next'))return;
     if(isSocial(action)&&!site?.social)entry[4]='仅抖音支持';
     else if(isSocial(action)&&!canSocial)entry[4]='未授权，点“点赞收藏未开启”';
     else {
@@ -295,6 +332,11 @@ const intent=document.querySelector('.intent');
 function renderDecision(state,t,waiting){
   const {result,pending,rows,wait,arming}=state;
   intent.style.removeProperty('--progress');
+  if(nodOnly()){
+    if(result){resolve(result);return}
+    if(t-lastResult>1500)setDecision('点头 → '+actionName('next'),rows.head?.name||'请自然平视');
+    return;
+  }
   if(arming){setDecision('准备中','请先放松');return}
   if(waiting)setHint(site?.seek?'食指向左后退 10 秒，向右快进 10 秒。':
     activeAxis()==='vertical'?'食指向上指上一条，向下指下一条。':'食指向左指上一条，向右指下一条。');
@@ -355,6 +397,20 @@ function draw(frame={},media=video){
   ctx.fillStyle=grad;ctx.fillRect(0,0,W,H);
   ctx.fillStyle='#244047';
   for(let i=4;i<W;i+=24)for(let j=4;j<H;j+=24)ctx.fillRect(i,j,2,2);
+  if(nodOnly()){
+    ctx.save();ctx.translate(410,261);ctx.lineWidth=6;
+    ctx.lineJoin='round';ctx.lineCap='round';ctx.strokeStyle='#76eed1';
+    ctx.beginPath();ctx.moveTo(-84,151);ctx.lineTo(-84,84);
+    ctx.bezierCurveTo(-210,-28,-103,-191,20,-143);
+    ctx.quadraticCurveTo(81,-121,87,-56);
+    for(const [x,y] of [[116,2],[85,9],[82,53],[28,58],[28,151]])ctx.lineTo(x,y);
+    ctx.stroke();
+    ctx.beginPath();ctx.arc(50,-43,6,0,Math.PI*2);ctx.fillStyle='#ffe085';ctx.fill();
+    ctx.strokeStyle='#ffe085';ctx.beginPath();ctx.moveTo(134,-94);
+    ctx.quadraticCurveTo(204,-40,187,53);ctx.lineTo(164,22);
+    ctx.moveTo(187,53);ctx.lineTo(218,30);ctx.stroke();ctx.restore();
+    return;
+  }
   const points=[[439,426],[360,378],[311,337],[269,302],[244,258],
     [366,235],[351,167],[340,119],[330,80],[423,218],[424,140],[425,89],[426,48],
     [478,231],[493,163],[502,116],[510,80],[522,259],[549,209],[565,177],[579,148]];
@@ -376,6 +432,10 @@ function draw(frame={},media=video){
   }
 }
 function demoFrame(ms){
+  if(nodOnly()){
+    const pitch=Math.max(0,5.4-Math.abs(ms%3300-1250)*.016);
+    return {head:{pitch,yaw:0}};
+  }
   const period=Math.max(3700,2250+Math.max(+$('pointCooldown').value,+$('gestureCooldown').value));
   if(ms%period>=2150)return {};
   const stage=Math.floor(ms/period)%7;
@@ -391,7 +451,7 @@ function stop(message){
   video.pause();video.srcObject=null;video.removeAttribute('src');video.load();
   if(url)URL.revokeObjectURL(url);url=null;
   show('camera','开启摄像头');$('camera').classList.remove('stop');
-  show('source','待机');show('fps','— FPS');show('screenLabel','手势示意');
+  show('source','待机');show('fps','— FPS');show('screenLabel',nodOnly()?'点头示意':'手势示意');
   setDecision('等待输入');displayRows({});draw();setHint(message||'识别在本机完成，画面不会上传或保存。');
 }
 async function start(type,file){
@@ -415,10 +475,14 @@ async function start(type,file){
         img.src=url=URL.createObjectURL(file);
         await img.decode();
         if(token!==gen)return;
-        const data=models.detect(img,performance.now(),{...enabled,switchAxis:activeAxis()});
+        const data=models.detect(img,performance.now(),{...enabled,nodOnly:nodOnly(),switchAxis:activeAxis()});
         const {rows}=engine.update(data,0,enabled,+$('duration').value,gestureOptions());
         displayRows(rows);draw(data,img);
         show('screenLabel','单帧检测 · 不触发指令');
+        if(nodOnly()){
+          setDecision(data.head?'已检测到人脸':'未检测到人脸','单帧预览');
+          setHint('单张图片无法判断点头，请使用摄像头或视频。');return;
+        }
         const found=Object.values(rows).filter(r=>commandAction(r?.name));
         setDecision(found.map(r=>r.name).join(' + ')||'未发现静态指令','单帧预览');
         setHint('手部关键点 '+(data.points?.length||0)+' 个。图片不参与时序判断。');
@@ -436,7 +500,7 @@ async function start(type,file){
       await video.play();if(token!==gen)return;
       show('screenLabel','本地识别');setHint(type==='camera'?(isExtension?'当前仅模拟，可连接视频页。':'本地预览中，控制网页请用扩展。'):'本地视频仅模拟，播放完毕后自动停止。');
     }else{
-      setHint('轮播所选食指指向、张掌、握拳、竖拇指、比 V 和拇指朝下。未启用模型。');
+      setHint(nodOnly()?'模拟点头一次切换。未启用摄像头。':'轮播所选食指指向、张掌、握拳、竖拇指、比 V 和拇指朝下。未启用模型。');
       show('screenLabel','模拟信号 · 非实测');
     }
     let last=-1000,vt=-1,frames=0,begin=performance.now(),fpsAt=begin,cost=0;
@@ -449,8 +513,8 @@ async function start(type,file){
       if(type==='demo'?t-last>48:(video.readyState>=2 && (frameSync||vt!==video.currentTime))){
         vt=video.currentTime;last=t;
         try{
-          const autoPause=type==='camera' && $('autoPause').checked && !locked;
-          const frame=type==='demo'?demoFrame(t-begin):models.detect(video,t,{hand:true,attention:autoPause,switchAxis:activeAxis()});
+          const autoPause=!nodOnly() && type==='camera' && $('autoPause').checked && !locked;
+          const frame=type==='demo'?demoFrame(t-begin):models.detect(video,t,{nodOnly:nodOnly(),hand:true,attention:autoPause,switchAxis:activeAxis()});
           cost+=performance.now()-t;
           draw(frame);
           {
@@ -485,7 +549,7 @@ $('demo').onclick=()=>start('demo');
 $('file').onclick=()=>$('upload').click();
 $('upload').onchange=e=>{const file=e.target.files[0];if(file)start(file.type.startsWith('image/')?'image':'file',file);e.target.value=''};
 window.addEventListener('pagehide',()=>{endPreview();stop();models?.close()});
-draw();
+showMode();
 
 function controlQuick(op){
   if(mirror)return vfAPI.runtime.sendMessage({channel:'vf-control',op,session:mirror.id});
@@ -534,7 +598,7 @@ function showQuick(run){
     };
     requestPreview();heartbeat=setInterval(requestPreview,600);
   }
-  mirror=run;canSocial=run.social;
+  mirror=run;canSocial=!nodOnly() && run.social;
   show('target',targetLabel());
   show('quickSocial',canSocial?'关闭点赞收藏':'开启点赞收藏');
 }

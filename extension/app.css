@@ -83,3 +83,10 @@ body.locked #mode{color:#ffce89}
 .cooldowns .slider{display:grid;grid-template-columns:5.5em 1fr 5em;gap:8px;margin:9px 0}
 .slider output{font-variant-numeric:tabular-nums;text-align:right}
 #resetDialog button{margin-left:5px}
+
+.modeSelect{display:flex;align-items:center;gap:16px;margin:0 1px 12px;color:var(--muted);font-size:13px}
+.modeSelect select{flex:1;background:var(--card);color:var(--lime);border:1px solid #365853;border-radius:9px;padding:7px 10px;font:inherit}
+.nodInfo{margin:12px 0 16px;padding:14px 16px;border:1px solid #294942;background:#112523;border-radius:12px}
+.nodInfo b{color:var(--lime);font-weight:600}
+.nodInfo p{font-size:13px;margin:6px 0 10px;color:#c7dcd9;line-height:1.65}
+.nodOnly .attention,.nodOnly #checks:not([hidden]),.nodOnly #quickSocial{display:none}

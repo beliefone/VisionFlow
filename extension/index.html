@@ -6,7 +6,7 @@
 <main>
 <header>
  <svg viewBox="0 0 36 36" width="35" height="35" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M4 8l10 21 6-13m-4-8 4 8 4-8m8 0L22 29"/><circle cx="14" cy="8" r="2" fill="currentColor" stroke="none"/></svg>
- <h1>VisionFlow <span>视动</span></h1><small>v0.6.3</small>
+ <h1>VisionFlow <span>视动</span></h1><small>v0.6.4</small>
  <button id="guide">动作指南</button>
 </header>
 <div class="grid">
@@ -35,7 +35,14 @@
 </div>
 </section>
 <section class="right">
-<div class="bar"><h2>手势识别</h2><button id="resetSettings">恢复默认设置</button></div>
+<div class="bar"><h2>控制模式</h2><button id="resetSettings">恢复默认设置</button></div>
+<label class="modeSelect">识别模式 <select id="controlMode" aria-label="识别模式"><option value="hand">手势版</option><option value="nod">纯享懒人版</option></select></label>
+<div id="nodControls" hidden>
+<div id="nodStatus" class="channel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21v-4a8 8 0 1 1 12-9l2 4h-3v4a2 2 0 0 1-2 2h-3v3M20 16v5m-3-3 3 3 3-3"/></svg>点头状态<span>等待输入</span></div>
+<div class="nodInfo"><b>点一下头，继续看</b><p>自然平视约半秒，轻轻低头再抬回原位。<br>短视频切到下一条，长视频快进 10 秒。</p>
+<small>仅在本机识别点头，手势与离屏暂停已停用。</small></div>
+</div>
+<div id="handControls">
 <div id="hand" class="channel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M6 14V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v8q-1 6-6 6-4 0-6-3l-4-6q0-3 4 1"/></svg>手势状态<span>等待输入</span><em></em></div>
 <label class="slider">动作保持 <input id="duration" type="range" min="450" max="1600" step="50" value="850"><output id="ms">850 ms</output></label>
 <div class="sensitivity">
@@ -51,6 +58,7 @@
 <label class="slider">换片与进度 <input id="pointCooldown" type="range" min="0" max="2000" step="50" value="400"><output id="pointMs" for="pointCooldown">400 ms</output></label>
 <label class="slider">其他手势 <input id="gestureCooldown" type="range" min="0" max="3000" step="50" value="1000"><output id="gestureMs" for="gestureCooldown">1000 ms</output></label>
 </fieldset>
+</div>
 <div id="overlayOptions" hidden>
 <div class="sensitivity">
 <label>视频页提示 <select id="overlayMode" aria-label="视频页提示"><option value="all">全部显示</option><option value="controls">仅保留控制条</option><option value="hidden">全部隐藏</option></select></label>
@@ -66,13 +74,18 @@
 </main>
 <dialog id="resetDialog" aria-labelledby="resetTitle">
 <h2 id="resetTitle">恢复默认设置？</h2>
-<p>恢复左右指向、灵敏档和 850 ms 动作保持，显示全部视频页提示。换片与进度冷却恢复为 400 ms，其他手势为 1000 ms。</p>
+<p>恢复手势版、左右指向、灵敏档和 850 ms 动作保持，显示全部视频页提示。换片与进度冷却恢复为 400 ms，其他手势为 1000 ms。</p>
 <p>重新开启离屏 10 秒自动暂停（使用人脸和视线检测），关闭手势点赞收藏权限。已点赞和收藏的视频、指令记录都会保留。</p>
 <p>摄像头和推理设备恢复自动选择，下次启动识别时生效。<span id="resetWin" hidden>Windows 抖音下一条恢复为 ↓ 方向键。</span></p>
 <form method="dialog"><button value="cancel" autofocus>取消</button> <button class="primary" value="reset">恢复默认</button></form>
 </dialog>
 <dialog id="help"><form method="dialog"><button>关闭</button></form><h2>动作指南</h2>
-<p>只让一只手入镜。每次动作后放下手，等冷却结束再操作。</p>
+<div id="nodGuide" hidden>
+<p><b>纯享懒人版</b>　面对摄像头自然平视，等显示就绪后，轻轻低头再抬回原位。点一次头只切换一次，保持低头不会连续切换。</p>
+<p>抖音、小红书视频和 YouTube Shorts 切到下一条。普通长视频快进 10 秒。</p>
+<p>这个模式不识别手势，不自动暂停，也不会点赞或收藏。切回手势版可继续使用原来的手势设置。</p>
+</div>
+<div id="handGuide"><p>只让一只手入镜。每次动作后放下手，等冷却结束再操作。</p>
 <p><b>指令冷却时间</b>　控制上一次指令发出后，要等多久才能开始判断下一次。换片与进度可调 0–2000 ms，其他手势可调 0–3000 ms。设为 0 可取消额外等待，仍需放松再做下一次手势。</p>
 <p><b>食指指向</b>　抖音、小红书视频和 YouTube Shorts 可在「换片方向」中选择左右或上下。向左或向上指上一条，向右或向下指下一条。只识别所选方向，默认保持 0.12 秒，无需滑动。普通视频始终向左后退 10 秒、向右快进 10 秒。</p>
 <p><b>播放与暂停</b>　张开手掌停稳约 0.55 秒暂停，握拳保持约 0.75 秒播放。</p>
@@ -80,8 +93,8 @@
 <p><b>比 V 收藏</b>　开启点赞收藏后先放下手一秒，再分开伸直食指和中指，其余手指收起。保持至进度条满。已收藏的视频会跳过。</p>
 <p><b>拇指朝下</b>　开启点赞收藏后，握住其他四指，拇指朝下保持至进度条满。一次取消当前视频已有的点赞和收藏。状态不明确的项目会跳过。</p>
 <p>离屏检测仅用于自动暂停。关掉这项设置后只检测手部。返回后需要主动播放。</p>
-<div id="mapping"></div></dialog>
-<dialog id="confirm"><h2 id="confirmTitle">连接当前视频页</h2><p>请先关闭弹窗并退出输入框。连接后放下手片刻。</p>
+</div><div id="mapping"></div></dialog>
+<dialog id="confirm"><h2 id="confirmTitle">连接当前视频页</h2><p>请先关闭弹窗并退出输入框。连接后请保持自然姿态片刻。</p>
 <div id="socialOptions"><label><input type="checkbox" id="social"> 允许手势点赞、收藏和取消这两项</label>
 <p>开启后会操作当前抖音账号。拇指朝下也会取消之前手动添加的点赞和收藏。</p></div>
 <form method="dialog"><button value="cancel">取消</button> <button class="primary" value="ok">开始控制</button></form></dialog>

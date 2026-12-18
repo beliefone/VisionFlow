@@ -100,4 +100,43 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     assert sw.evaluate("async()=> (await camera(await current(),'state')).switchAxis")=='horizontal'
     assert not sw.evaluate(toggle)
     print('Bilibili background capture and linked panel passed')
+    panel.wait_for_selector('#camera:text("开启摄像头")',timeout=5000)
+    panel.select_option('#controlMode','nod')
+    panel.click('#camera')
+    panel.wait_for_selector('#screenLabel:text("本地识别")',timeout=15000)
+    panel.click('#connect')
+    panel.wait_for_selector('#confirm[open]',timeout=5000)
+    panel.click('#confirm .primary')
+    panel.wait_for_selector('#target:text("仅点头 · 快进 10 秒")',timeout=4000)
+    assert panel.locator('#checks').is_hidden()
+    assert page.evaluate('v.currentTime')==20
+    # Replay one nod, with a conflicting hand signal, through the linked camera panel.
+    panel.evaluate('''async()=>{
+      const {Fusion}=await import('./engine.mjs');
+      const update=Fusion.prototype.update;
+      window.nodStart=performance.now();
+      Fusion.prototype.update=function(frame,t,...rest){
+        const pitch=Math.max(0,5.4-Math.abs(t-window.nodStart-1100)*.014);
+        return update.call(this,{head:{pitch,yaw:0},hand:{label:'Open_Palm',score:.99,x:.5}},t,...rest);
+      };
+    }''')
+    page.wait_for_function('v.currentTime===30',timeout=5000)
+    panel.wait_for_selector('.event:has-text("点头"):has-text("快进 10 秒")',timeout=3000)
+    panel.wait_for_timeout(1300)
+    assert page.evaluate('v.currentTime')==30 and panel.locator('.event').count()==1
+    panel.click('#camera')
+    print('One nod on a long video moved playback from 20 to 30 seconds')
+    page.goto('https://www.youtube.com/shorts/10')
+    page.wait_for_function('v.currentTime===20 && !v.seeking',timeout=3500)
+    panel.click('#camera')
+    panel.wait_for_selector('#screenLabel:text("本地识别")',timeout=10000)
+    panel.click('#connect')
+    panel.wait_for_selector('#confirm[open]',timeout=5000)
+    panel.click('#confirm .primary')
+    panel.wait_for_selector('#target:text("仅点头 · 下一条")',timeout=4000)
+    panel.evaluate('window.nodStart=performance.now()')
+    page.wait_for_url('**/shorts/11',timeout=5500)
+    panel.wait_for_selector('.event:has-text("点头"):has-text("下一条")',timeout=4000)
+    assert page.evaluate('v.currentTime')==20 and panel.locator('.event').count()==2
+    print('One nod on Shorts moved to the next clip without seeking')
     b.close()

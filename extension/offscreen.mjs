@@ -38,6 +38,7 @@ function report(result,status){
 // unless the user explicitly opens the local preview.
 function handCue(state){
   if(!state || state.away || state.arming)return '';
+  if(state.rows.head)return state.rows.head.name==='请抬头回正'?'点头 · 请抬头回正':'';
   if(state.result?.action==='conflict')return '动作冲突，请重试';
   if(state.wait>0)return state.rows.hand?'冷却中 · 请稍候':'';
   const hand=state.rows.hand;
@@ -57,7 +58,14 @@ function handCue(state){
   return hand.name;
 }
 
-window.addEventListener('storage',()=>{config=settings();engine.arm()});
+window.addEventListener('storage',()=>{
+  const previous=config.controlMode;
+  config=settings();engine.arm();
+  if(session && previous!==config.controlMode){
+    if(config.controlMode==='nod')social=false;
+    notify('mode',{nodOnly:config.controlMode==='nod'}).catch(()=>{});
+  }
+});
 function fatal(reason){
   if(track){track.onended=null;track.stop()}
   notify('failure',{reason}).catch(()=>window.close());
@@ -94,7 +102,7 @@ async function start(id,deviceId){
         }
         ctx.drawImage(value,0,0);
       }finally{value.close()}
-      const frame=models.detect(canvas,t,{hand:true,attention:config.autoPause,switchAxis:config.switchAxis});
+      const frame=models.detect(canvas,t,{nodOnly:config.controlMode==='nod',hand:true,attention:config.autoPause,switchAxis:config.switchAxis});
       frames++;count++;
       if(t-startTime>=1000){fps=Math.round(1000*count/(t-startTime));count=0;startTime=t}
       const state=engine.update(frame,t,undefined,config.hold,{...config,allowSocial:social});
@@ -108,7 +116,7 @@ async function start(id,deviceId){
       if(state.result){
         const result=state.result;
         if(result.action==='conflict')report(result,'未执行');
-        else notify('action',{action:result.action,away:!!state.away})
+        else notify('action',{action:result.action,nodOnly:config.controlMode==='nod',away:!!state.away})
           .then(status=>report(result,typeof status==='string'?status:'未执行')).catch(()=>track.stop());
       }else if(site?.social && state.denied.length){
         report({action:state.denied[0].action,events:state.denied},'未授权');
@@ -117,7 +125,7 @@ async function start(id,deviceId){
     }
   }
   loop().catch(()=>fatal('摄像头或识别中断'));
-  return {ok:true};
+  return {ok:true,nodOnly:config.controlMode==='nod'};
 }
 chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   if(m.channel!=='vf-camera'||sender.id!==chrome.runtime.id||sender.tab)return;
@@ -127,6 +135,6 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
     return true;
   }
   if(session!==m.session)return;
-  if(m.op==='social'){social=m.allow===true;engine.arm()}
+  if(m.op==='social'){social=m.allow===true && config.controlMode!=='nod';engine.arm()}
   reply({ok:true,frames,social,...config,previewing:performance.now()<watchUntil});
 });

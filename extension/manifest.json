@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "VisionFlow · 视动",
-  "description": "用手势控制抖音、小红书、哔哩哔哩、YouTube、腾讯视频和爱奇艺。支持切换视频、快进后退、播放暂停与可选的离屏暂停。",
-  "version": "0.6.3",
+  "description": "用手势或点头控制抖音、小红书、哔哩哔哩、YouTube、腾讯视频和爱奇艺。手势版支持播放控制，纯享懒人版点头切换短视频或快进长视频 10 秒。",
+  "version": "0.6.4",
   "minimum_chrome_version": "116",
   "permissions": [
     "offscreen",

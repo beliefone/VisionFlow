@@ -62,6 +62,7 @@ export function readControlSettings(){
 export function controlSettings(prefs={}){
   if(!prefs || typeof prefs!=='object')prefs={};
   return {
+    controlMode:prefs.controlMode==='nod'?'nod':'hand',
     hold:Number.isFinite(prefs.hold)?Math.max(450,Math.min(1600,Math.round(prefs.hold/50)*50)):850,
     pointCooldown:cooldownMs(prefs.pointCooldown,pointCooldown,2000),
     gestureCooldown:cooldownMs(prefs.gestureCooldown,gestureCooldown,3000),
@@ -87,9 +88,69 @@ function lookingAway(frame){
     mean(f.eyeLookDownLeft,f.eyeLookDownRight),mean(f.eyeLookUpLeft,f.eyeLookUpRight)
   )>=.72;
 }
+// Use pitch relative to the viewer's resting position. Only a down-and-back
+// movement is a command. Never join samples across a lost face or camera stall.
+const nodThreshold=4.25;
+class NodDetector {
+  constructor(){this.until=0}
+  update(head,t){
+    const state=name=>({rows:{head:{name}},denied:[],pending:[],arming:false,
+      wait:Math.max(0,this.until-t),cooldown:950});
+    const dt=t-this.last;
+    if(t<this.last)this.until=0;
+    if(t<this.last || t-this.last>450)this.rest=null;
+    this.last=t;
+    if(t<this.until)return state('已点头 · 请稍候');
+    if(!head || !Number.isFinite(head.pitch+head.yaw) || Math.abs(head.yaw)>32 || Math.abs(head.pitch)>45){
+      this.rest=null;
+      return state(head?'请面向屏幕':'未检测到人脸');
+    }
+    const {pitch,yaw}=head;
+    const rest=this.rest;
+    if(!rest || Math.abs(yaw-rest.yaw)>12 || (!rest.ready && Math.abs(pitch-rest.pitch)>4)){
+      this.rest={pitch,yaw,t,count:1};
+      return state('请自然平视');
+    }
+    const delta=pitch-rest.pitch;
+    if(!rest.ready){
+      rest.pitch+=delta/++rest.count;
+      rest.trend=rest.pitch;
+      if(t-rest.t<350)return state('请自然平视');
+      rest.ready=true;
+    }
+    if(delta< -7 || delta>30 || t-rest.start>1100){
+      this.rest=null;
+      return state('请自然平视');
+    }
+    // Track both halves of small oscillations without moving the reference
+    // during a nod. Time-based smoothing works across camera frame rates.
+    rest.trend+=(pitch-rest.trend)*(1-Math.exp(-dt/1600));
+    if(delta>=2.4)rest.start??=t;
+    if(rest.start!=null){
+      rest.peak=Math.max(rest.peak||0,delta);
+      // Require a second frame above the jitter range, even if one frame
+      // jumps far past the threshold. Keep the lower edge of a gentle nod.
+      if(delta>=3.1)rest.samples=(rest.samples||0)+1;
+      const returned=Math.min(3.5,Math.max(2,rest.peak*.4));
+      if(delta>returned){
+        return state(rest.peak>=nodThreshold?'请抬头回正':'已就绪 · 请点头');
+      }
+      if(rest.peak>=nodThreshold && rest.samples>=2 && t-rest.start>=80){
+        this.rest=null;
+        this.until=t+950;
+        return {...state('已点头'),result:{action:'next',events:[{name:'点头',mode:'head',action:'next',t}]}};
+      }
+      delete rest.start;delete rest.peak;delete rest.samples;
+    }
+    rest.pitch=rest.trend;
+    rest.yaw+=(yaw-rest.yaw)*.08;
+    return state('已就绪 · 请点头');
+  }
+}
 export class Fusion {
   constructor(){this.reset()}
   reset(){
+    this.nod=null;
     this.tracks={hand:[]}; this.latches={}; this.pending=[];
     this.awaySince=null;this.autoPaused=false;this.relaxedSince=null;this.releaseDirection=false;
     this.until=0; this.cooldown=gestureCooldown; this.last=-1; this.arming=false; this.armStart=null; this.initial=new Map(); this.lastFinger=-Infinity;
@@ -123,6 +184,11 @@ export class Fusion {
     return {name,progress:Math.max(0,Math.min(1,(t-latch.start)/ms)),value:signal[1]};
   }
   update(frame,t,enabled={hand:true},holdMs=850,options={}){
+    if(options.controlMode==='nod'){
+      if(!this.nod){this.reset();this.nod=new NodDetector()}
+      return this.nod.update(frame.head,t);
+    }
+    if(this.nod)this.arm();
     const {allowSocial=true}=options;
     const filter=name=>allowSocial || !isSocial(index.get(name)?.action);
     if(this.last>=0 && t-this.last>450){

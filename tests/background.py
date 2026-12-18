@@ -127,6 +127,14 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     assert toast.is_visible()
     reopened.select_option('#overlayMode','hidden')
     bar.wait_for(state='detached',timeout=1500)
+    reopened.select_option('#controlMode','nod')
+    for _ in range(30):
+        if sw.evaluate("async()=> (await current()).nodOnly"):break
+        time.sleep(.1)
+    assert sw.evaluate("async()=> (await current()).nodOnly")
+    assert sw.evaluate(status)['controlMode']=='nod' and not sw.evaluate(status)['social']
+    assert reopened.locator('#quickSocial').is_hidden() and reopened.locator('#autoPause').is_hidden()
+    assert reopened.locator('#nodStatus').is_visible()
     reopened.click('#resetSettings')
     reopened.click('#resetDialog [value=reset]')
     reopened.wait_for_selector('#hint:text("已恢复默认设置")')
@@ -134,6 +142,7 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
         reset=sw.evaluate(status)
         if reset['hold']==850 and not reset['social'] and reset['switchAxis']=='horizontal':break
         time.sleep(.1)
+    assert reset['controlMode']=='hand' and reopened.input_value('#controlMode')=='hand'
     assert reset['pointCooldown']==400 and reset['gestureCooldown']==1000
     assert reset['autoPause'] and reset['hold']==850 and not reset['social']
     assert reset['fingerLevel']=='sensitive' and reset['switchAxis']=='horizontal'
@@ -143,6 +152,27 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     reopened.close()
     assert sw.evaluate(toggle)==[None,'']
     assert not sw.evaluate('hasCamera()')
+    # Start from the toolbar with only the saved mode and no open panel.
+    setup=b.new_page()
+    setup.goto(sw.url.rsplit('/',1)[0]+'/index.html')
+    setup.select_option('#controlMode','nod')
+    setup.close()
+    page.bring_to_front()
+    page.evaluate("document.querySelector('video').play()")
+    run,badge=sw.evaluate(toggle)
+    assert badge=='ON' and run['nodOnly'] and not run['social']
+    state=sw.evaluate(status)
+    assert state['controlMode']=='nod' and not state['previewing']
+    page.wait_for_timeout(11000)
+    assert sw.evaluate(status)['frames']>state['frames']
+    assert page.evaluate("!document.querySelector('video').paused")
+    assert sw.evaluate(toggle)==[None,'']
+    setup=b.new_page()
+    setup.goto(sw.url.rsplit('/',1)[0]+'/index.html')
+    setup.select_option('#controlMode','hand')
+    setup.close()
+    page.bring_to_front()
+    print('saved nod mode started without panel and skipped absence pause')
     cmds="""async()=>{const [tab]=await chrome.tabs.query({url:'https://www.douyin.com/*'});
     const send=()=>chrome.tabs.sendMessage(tab.id,{type:'visionflow',action:'like'});
     return [await send(),await send()]}"""

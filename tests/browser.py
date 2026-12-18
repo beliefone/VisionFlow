@@ -49,6 +49,8 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
            const img=new Image();img.src=src;await img.decode();
            const hands=m.detect(img,performance.now(),{hand:true});
            if(hands.head || hands.face)throw Error('Attention ran in hand-only mode');
+           const nod=m.detect(img,performance.now(),{attention:false,hand:true,nodOnly:true});
+           if(nod.face || nod.hand || nod.points || (!out.length && !nod.head))throw Error('Nod tracking was not isolated');
            const r=m.detect(img,performance.now(),{attention:true,hand:true});
            out.push([!!r.head,r.points?.length,r.hand,r.head,r.face?.mouthSmileLeft]);
         }
@@ -272,6 +274,19 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
             assert page.input_value('#'+key)==value,key
         assert page.is_checked('#autoPause')
         assert page.evaluate("localStorage.getItem('vf-cameraId')")==None
+    page.select_option('#controlMode','nod')
+    page.reload()
+    page.wait_for_selector('#nodStatus')
+    assert page.input_value('#controlMode')=='nod'
+    assert page.locator('#hand').is_hidden() and page.locator('#autoPause').is_hidden()
+    page.screenshot(path=cache/'nod-panel.png',full_page=True)
+    page.click('#guide')
+    assert page.locator('#mapping div').count()==1 and '点头' in page.locator('#mapping').inner_text()
+    page.click('#help button')
+    page.click('#demo')
+    page.wait_for_selector('.event:has-text("点头"):has-text("下一条")',timeout=5000)
+    page.click('#camera')
+    page.select_option('#controlMode','hand')
     page.goto((root/'VisionFlow.html').as_uri())
     page.wait_for_selector('#hand')
     assert page.locator('#connect').inner_text()=='连接说明'

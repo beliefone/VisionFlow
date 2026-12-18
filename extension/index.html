@@ -6,7 +6,7 @@
 <main>
 <header>
  <svg viewBox="0 0 36 36" width="35" height="35" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M4 8l10 21 6-13m-4-8 4 8 4-8m8 0L22 29"/><circle cx="14" cy="8" r="2" fill="currentColor" stroke="none"/></svg>
- <h1>VisionFlow <span>视动</span></h1><small>v0.7.0</small>
+ <h1>VisionFlow <span>视动</span></h1><small>v0.6.0</small>
  <button id="guide">动作指南</button>
 </header>
 <div class="grid">
@@ -35,19 +35,13 @@
 </div>
 </section>
 <section class="right">
-<div class="bar"><h2>手势识别</h2><span id="trackedSide">单手操作</span></div>
+<div class="bar"><h2>手势识别</h2><span>单手操作</span></div>
 <div id="hand" class="channel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M6 14V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v8q-1 6-6 6-4 0-6-3l-4-6q0-3 4 1"/></svg>手势状态<span>等待输入</span><em></em></div>
 <label class="slider">动作保持 <input id="duration" type="range" min="450" max="1600" step="50" value="850"><output id="ms">850 ms</output></label>
 <div class="sensitivity">
 <label>食指灵敏度 <select id="fingerLevel" aria-label="食指灵敏度"><option value="standard">标准</option><option selected value="sensitive">灵敏</option><option value="light">更灵敏</option></select></label>
 <small id="fingerParams"></small>
 </div>
-<div class="sensitivity">
-<label>控制手 <select id="controlHand"><option value="any">左右手均可</option><option value="left">仅左手</option><option value="right">仅右手</option></select></label>
-<small>吃东西时选空着的那只手</small>
-</div>
-<label class="attention"><input type="checkbox" id="mouthGuard" checked> 嘴边防误触 <small>检测嘴部，忽略靠近的手</small></label>
-<label class="attention"><input type="checkbox" id="motionGuard" checked> 轨迹过滤 <small>快速移动时等手停稳</small></label>
 <label class="attention"><input type="checkbox" id="autoPause" checked> 离屏 10 秒自动暂停 <small>开启时检测人脸和视线</small></label>
 <div class="intent"><div class="ring" id="mark">·</div><div><small>当前指令</small><strong id="decision">等待输入</strong></div><span id="status"></span></div>
 <div class="bar history"><h2>指令记录</h2><button id="export" disabled>导出 CSV ↓</button></div>
@@ -56,14 +50,13 @@
 </div>
 </main>
 <dialog id="help"><form method="dialog"><button>关闭</button></form><h2>动作指南</h2>
-<p>每次用一只手操作。每次动作后放下手，等冷却结束再操作。</p>
+<p>只让一只手入镜。每次动作后放下手，等冷却结束再操作。</p>
 <p><b>食指左右指</b>　默认保持 0.12 秒，斜着指也可以。抖音、小红书视频和 YouTube Shorts 向右切下一条，向左回上一条。普通视频向右快进 10 秒，向左后退 10 秒。</p>
 <p><b>播放与暂停</b>　张开手掌停稳约 0.55 秒暂停，握拳保持约 0.75 秒播放。</p>
 <p><b>竖起拇指点赞</b>　点赞、收藏和取消仅用于抖音。请先在抖音页点击“开启点赞收藏”。</p>
 <p><b>比 V 收藏</b>　开启点赞收藏后先放下手一秒，再分开伸直食指和中指，其余手指收起。保持至进度条满。已收藏的视频会跳过。</p>
 <p><b>拇指朝下</b>　开启点赞收藏后，握住其他四指，拇指朝下保持至进度条满。一次取消当前视频已有的点赞和收藏。状态不明确的项目会跳过。</p>
-<p><b>防误触</b>　预览中虚线圈标出嘴边保护区。碰到保护区后，移开手并放松或放下约 0.3 秒再操作。轨迹过滤会忽略快速拿取物品等动作。吃饭时可以只用空着的左手或右手控制。</p>
-<p>同时关闭「嘴边防误触」和「离屏 10 秒自动暂停」后只检测手部。离屏暂停后需要主动播放。</p>
+<p>离屏检测仅用于自动暂停。关掉这项设置后只检测手部。返回后需要主动播放。</p>
 <div id="mapping"></div></dialog>
 <dialog id="confirm"><h2 id="confirmTitle">连接当前视频页</h2><p>请先关闭弹窗并退出输入框。连接后放下手片刻。</p>
 <div id="socialOptions"><label><input type="checkbox" id="social"> 允许手势点赞、收藏和取消这两项</label>

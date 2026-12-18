@@ -48,107 +48,6 @@ export function fingerSettings(holdMs=850,level){
 }
 const isDirection=name=>name==='食指向右'||name==='食指向左';
 const hands = {Thumb_Up:'竖起拇指',Thumb_Down:'拇指朝下',Open_Palm:'举起手掌',Closed_Fist:'握拳',Victory:'比 V'};
-// Preserve an older opt-out of face processing until the user chooses otherwise.
-export function guardSettings(prefs={}){
-  return {
-    controlHand:['left','right'].includes(prefs.controlHand)?prefs.controlHand:'any',
-    mouthGuard:prefs.mouthGuard??(prefs.autoPause!==false),
-    motionGuard:prefs.motionGuard!==false
-  };
-}
-export function mouthRegion(p){
-  if(!p?.[454])return;
-  const x=mean(p[13].x,p[14].x),y=mean(p[13].y,p[14].y);
-  const rx=Math.max(Math.abs(p[454].x-p[234].x)*.43,Math.abs(p[291].x-p[61].x)*.95);
-  const ry=Math.max(Math.abs(p[152].y-p[1].y)*.62,Math.abs(p[152].y-p[10].y)*.25);
-  if(rx>0 && ry>0)return {x,y,rx,ry};
-}
-const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-const zoneDistance=(p,z)=>Math.hypot((p.x-z.x)/z.rx,(p.y-z.y)/z.ry);
-const hasPose=h=>h.direction || h.pointing || h.open || h.victory || (hands[h.label] && h.score>=.45);
-function guardHand(track,{hand:h,points},zone,t,motionGuard){
-  const path=track.path;
-  while(path.length && t-path[0].t>(path.length===1?450:220))path.shift();
-  const near=zone && (zoneDistance(h,zone)<=1 ||
-    points?.some((p,i)=>i>0 && zoneDistance(p,zone)<=1));
-  if(near){
-    track.blocked=true;
-    track.relaxed=null;
-  }
-  if(track.blocked){
-    path.length=0;
-    if(near || hasPose(h))track.relaxed=null;
-    else track.relaxed??=t;
-    if(track.relaxed==null || t-track.relaxed<300)
-      return near?'靠近嘴部 · 已忽略':'请放下手或放松 0.3 秒';
-    track.blocked=false;
-  }
-  if(motionGuard){
-    // Follow the palm, not the fingertip. Extending a finger in place stays fast.
-    for(const p of path){
-      const dt=t-p.t,travel=distance(h,p);
-      if(dt<45 || travel<.035)continue;
-      const toward=zone && zoneDistance(h,zone)<2.6 && distance(p,zone)-distance(h,zone)>travel*.65;
-      if(travel*1000/dt>(toward ? .28 : .72)){
-        track.settle=t+160;
-        break;
-      }
-    }
-    path.push({x:h.x,y:h.y,t});
-    if(t<track.settle)return '手在移动 · 请停稳';
-  }
-}
-
-// Match by palm position before choosing a controller. The detector may reorder
-// its results on every frame. Each hand keeps its own mouth lock and motion history.
-export class HandTracker {
-  constructor(){this.tracks=[]}
-  select(candidates,faceZone,t,options){
-    const {mouthGuard,motionGuard,controlHand}=guardSettings(options);
-    if(this.mouthGuard!==mouthGuard || this.motionGuard!==motionGuard || this.controlHand!==controlHand){
-      this.tracks=[];this.active=null;
-      this.mouthGuard=mouthGuard;this.motionGuard=motionGuard;this.controlHand=controlHand;
-    }
-    if(!mouthGuard || t<this.last || t-this.last>1000)this.zone=null;
-    if(mouthGuard && faceZone){this.zone=faceZone;this.seen=t}
-    if(t-this.seen>1000)this.zone=null;
-    // At low frame rates consecutive samples can be over 300 ms apart.
-    // Require a missing observation before treating that gap as a release.
-    this.tracks=this.tracks.filter(tr=>t>=tr.t && (tr.t===this.last?t-tr.t<=450:t-tr.t<300));
-    this.last=t;
-    const eligible=candidates.filter(({hand:h})=>controlHand==='any' ||
-      (h.side===controlHand && h.sideScore>=.65));
-    const matches=new Map(),used=new Set(),pairs=[];
-    for(const c of eligible)for(const tr of this.tracks){
-      const sameSide=tr.hand.side===c.hand.side;
-      const cost=distance(c.hand,tr.hand)+(sameSide?0:.15);
-      if(cost<.42 || (tr.blocked && sameSide))pairs.push({c,tr,cost});
-    }
-    for(const {c,tr} of pairs.sort((a,b)=>a.cost-b.cost)){
-      if(!used.has(tr) && !matches.has(c)){used.add(tr);matches.set(c,tr)}
-    }
-    const choices=eligible.map(c=>{
-      let tr=matches.get(c);
-      if(!tr){tr={path:[]};this.tracks.push(tr)}
-      tr.hand=c.hand;tr.t=t;
-      const guard=guardHand(tr,c,this.zone,t,motionGuard);
-      return {c,tr,guard};
-    });
-    const out={zone:this.zone};
-    const current=choices.find(v=>v.tr===this.active);
-    const ready=choices.filter(v=>!v.guard);
-    const chosen=ready.find(v=>v===current && hasPose(v.c.hand)) ||
-      ready.find(v=>hasPose(v.c.hand)) || ready.find(v=>v===current) || ready[0] || current || choices[0];
-    if(chosen){
-      out.switched=!!this.active && chosen.tr!==this.active;
-      this.active=chosen.tr;
-      Object.assign(out,chosen.c,{guard:chosen.guard});
-    }else if(candidates.length){
-      out.guard=controlHand==='left'?'仅接受左手':'仅接受右手';
-    }
-    return out;
-  }
-}
 // Head pose and paired eye coefficients are a proxy, not screen gaze coordinates.
 function lookingAway(frame){
   const head=frame.head,f=frame.face;
@@ -212,13 +111,6 @@ export class Fusion {
     }else{
       this.awaySince=null;
       if(this.autoPaused){this.arm();this.last=t;this.armStart=t}
-    }
-    if(frame.guard || frame.switched){
-      this.pending=[];this.tracks.hand=[];this.latches={};this.lastFinger=-Infinity;
-      if(frame.guard){
-        rows.hand={name:frame.guard};
-        return {rows,guard:frame.guard,denied,arming:this.arming,pending:[],wait:0};
-      }
     }
     const emit=name=>{
       if(!filter(name)){

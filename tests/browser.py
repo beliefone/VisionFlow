@@ -24,12 +24,6 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     page.screenshot(path=cache/'panel.png',full_page=True)
     assert page.locator('#face,#head,#smileLevel,#nodLevel,#calibrate,[data-use]').count()==0
     assert '120 ms' in page.locator('#fingerParams').inner_text()
-    assert page.is_checked('#mouthGuard') and page.is_checked('#motionGuard')
-    page.select_option('#controlHand','right')
-    page.uncheck('#mouthGuard')
-    page.reload()
-    page.wait_for_function("document.querySelector('#controlHand')?.value==='right'")
-    assert not page.is_checked('#mouthGuard') and page.is_checked('#autoPause')
     page.select_option('#fingerLevel','light')
     page.evaluate("localStorage.setItem('vf-settings',JSON.stringify({enabled:{face:true,head:true,hand:false}}))")
     page.reload()
@@ -52,9 +46,7 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
         for(const src of images){
            const img=new Image();img.src=src;await img.decode();
            const hands=m.detect(img,performance.now(),{hand:true});
-           if(hands.head || hands.face || hands.zone)throw Error('Face data in hand-only mode');
-           const guarded=m.detect(img,performance.now(),{hand:true,mouthGuard:true});
-           if(guarded.head || guarded.face || (!out.length && !guarded.zone))throw Error('Mouth-only mode');
+           if(hands.head || hands.face)throw Error('Attention ran in hand-only mode');
            const r=m.detect(img,performance.now(),{attention:true,hand:true});
            out.push([!!r.head,r.points?.length,r.hand,r.head,r.face?.mouthSmileLeft]);
         }
@@ -63,20 +55,6 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     print('INFERENCE',result,flush=True)
     assert result[0][0] and result[0][4] is None and result[1][1]==21 and result[1][2]['label']=='Thumb_Up'
     assert result[1][2]['depth'] and not result[1][2]['pointing']
-    assert result[1][2]['side']=='left' and result[1][2]['sideScore']>.65
-    mirrored=page.evaluate('''async src=>{
-      const {loadModels}=await import('./vision.mjs');
-      const img=new Image();img.src=src;await img.decode();
-      const c=document.createElement('canvas');c.width=img.width;c.height=img.height;
-      const ctx=c.getContext('2d');ctx.translate(c.width,0);ctx.scale(-1,1);ctx.drawImage(img,0,0);
-      const m=await loadModels();
-      try{
-        const rejected=m.detect(c,performance.now(),{hand:true,controlHand:'left'});
-        const accepted=m.detect(c,performance.now(),{hand:true,controlHand:'right'});
-        return [!!rejected.hand,rejected.guard,accepted.hand?.side];
-      }finally{m.close()}
-    }''',image('thumb_up.jpg'))
-    assert mirrored==[False,'仅接受左手','right'],mirrored
     down=page.evaluate("""async src=>{
       const {loadModels}=await import('./vision.mjs');
       const img=new Image();img.src=src;await img.decode();

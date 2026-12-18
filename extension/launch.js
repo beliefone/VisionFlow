@@ -157,8 +157,8 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
       (sender.url?.split('?')[0]===base+'index.html' && m.session===run.id))){
       if(m.op==='panel')await openPanel();
       if(m.op==='stop')await stopQuick(run);
-      if(m.op==='social' && run.site?.social){
-        run.social=!run.social;
+      if((m.op==='social' || m.op==='disableSocial') && run.site?.social){
+        run.social=m.op==='social' && !run.social;
         await camera(run,'social',{allow:run.social});
         await chrome.storage.session.set({camera:run});
         await ui(run,'on');

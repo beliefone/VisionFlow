@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Fusion,commands,indexTip} from '../extension/engine.mjs';
+import {Fusion,commands,indexTip,switchAxis,controlSettings} from '../extension/engine.mjs';
 function run(fn,enabled,hold=850,duration=3000){
   const engine=new Fusion(),results=[];
   for(let t=0;t<=duration;t+=50){
@@ -118,12 +118,12 @@ test('未授权点赞不阻塞正常播放，也不占用冷却',()=>{
   assert.deepEqual(out,['play']);
 });
 // Use raw camera coordinates. The camera preview flips the x axis for the user.
-function finger(dx,dy=0){
+function finger(dx,dy=0,axis){
   const points=Array.from({length:21},()=>({x:.5,y:.6}));
   points[0].y=.8;
   points[6]={x:.5+dx*.44,y:.6+dy*.44};
   points[8]={x:.5+dx,y:.6+dy};
-  return {...indexTip(points,'None',.9),label:'None',score:.9,x:.5,y:.6};
+  return {...indexTip(points,'None',.9,undefined,axis),label:'None',score:.9,x:.5,y:.6};
 }
 test('左右指向按用户左右换片，默认 120 毫秒，保持只触发一次',()=>{
   for(const [dx,action] of [[-.19,'next'],[.19,'prev']]){
@@ -261,4 +261,119 @@ test('转头、眼睛持续看向一侧可以暂停，正视与关闭检测不�
     assert.deepEqual(attentionRun(()=>frame),[[10000,'pause']]);
   assert.deepEqual(attentionRun(()=>watching),[]);
   assert.deepEqual(attentionRun(()=>({}),false),[]);
+});
+test('上下换片只按食指纵向判断，上为上一条，下为下一条，沿用原保持时间',()=>{
+  for(const [dy,action,name] of [[-.2,'prev','食指向上'],[.2,'next','食指向下']]){
+    for(const dx of [0,.09,-.09]){
+      const h=finger(dx,dy,'vertical');
+      assert.equal(h.direction,name);
+      assert.deepEqual(run(()=>({hand:h})),[action]);
+      const e=new Fusion();
+      for(let t=0;t<120;t+=10)assert.ok(!e.update({hand:h},t).result);
+      const state=e.update({hand:h},120);
+      assert.equal(state.result.action,action);
+      assert.equal(state.result.events[0].name,name);
+      assert.equal(state.wait,400);
+    }
+  }
+});
+test('上下模式下左右指向和持续移动不会换片，松手才能再次触发',()=>{
+  const axis='vertical';
+  for(const dx of [-.18,.18]){
+    const hand=finger(dx,.02,axis);
+    assert.deepEqual(run(()=>({hand})),[]);
+    assert.equal(new Fusion().update({hand},0,undefined,850,{switchAxis:axis}).rows.hand.name,'请指向上或下');
+  }
+  const a={hand:finger(0,-.18,axis)},b={hand:finger(0,.18,axis)};
+  assert.deepEqual(run(t=>t<1200?a:b),['prev']);
+  assert.deepEqual(run(t=>t<1200?a:t<1500?{}:b),['prev','next']);
+  assert.deepEqual(run(t=>t<700?{hand:{...a.hand,tipY:.3+t*.0008}}:{}),[]);
+});
+test('长视频固定左右调整进度，换片可选择上下，旧设置默认左右',()=>{
+  for(const site of [{social:true},{notes:true},{shorts:true},null]){
+    assert.equal(switchAxis('vertical',site),'vertical');
+    assert.equal(switchAxis(undefined,site),'horizontal');
+    assert.equal(switchAxis('horizontal',site),'horizontal');
+  }
+  assert.equal(switchAxis('vertical',{seek:true}),'horizontal');
+  assert.equal(switchAxis('bad-value'),'horizontal');
+});
+test('换片冷却 400 毫秒，静态手势冷却 1 秒，冷却结束后才累计下一次保持时间',()=>{
+  for(const [first,cooldown] of [[finger(-.18),400],[hand('Open_Palm'),1000],
+      [hand('Closed_Fist'),1000],[hand('Victory'),1000],[hand('Thumb_Up'),1000],[hand('Thumb_Down'),1000]]){
+    const e=new Fusion(),out=[];
+    for(let t=0;t<=3000;t+=10){
+      const frame=!out.length?{hand:first}:t<out[0]+200?{}:{hand:finger(.18)};
+      const state=e.update(frame,t);
+      if(!state.result)continue;
+      if(!out.length)assert.equal(state.wait,cooldown);
+      else assert.equal(state.result.action,'prev');
+      out.push(t);
+    }
+    assert.equal(out.length,2);
+    assert.equal(out[1]-out[0],cooldown+120);
+  }
+});
+test('可单独设置两类冷却，0 毫秒不影响保持和松手要求',()=>{
+  for(const [pointCooldown,gestureCooldown] of [[0,0],[150,750],[2000,3000]]){
+    const options={pointCooldown,gestureCooldown};
+    for(const [pose,delay] of [[finger(.18),pointCooldown],[hand('Closed_Fist'),gestureCooldown]]){
+      const e=new Fusion(),sent=[];
+      for(let t=0;t<5000;t+=10){
+        const s=e.update({hand:pose},t,undefined,850,options);
+        if(s.result){
+          assert.equal(s.cooldown,delay);
+          assert.equal(s.wait,delay);
+          sent.push(t);
+        }else if(sent.length)assert.equal(s.wait,Math.max(0,sent[0]+delay-t));
+      }
+      assert.deepEqual(sent,[pose.direction?120:1110]);
+    }
+  }
+});
+test('旧版配置沿用默认冷却，非法值回退或限制在界面范围内',()=>{
+  assert.deepEqual(controlSettings(),{hold:850,pointCooldown:400,gestureCooldown:1000,autoPause:true,backend:'auto'});
+  assert.deepEqual(controlSettings({hold:950,backend:'GPU',autoPause:false}),{
+    hold:950,pointCooldown:400,gestureCooldown:1000,autoPause:false,backend:'GPU'
+  });
+  assert.equal(controlSettings({pointCooldown:0}).pointCooldown,0);
+  assert.equal(controlSettings({gestureCooldown:0}).gestureCooldown,0);
+  assert.equal(controlSettings({gestureCooldown:null}).gestureCooldown,1000);
+  assert.equal(controlSettings({pointCooldown:-35}).pointCooldown,0);
+  assert.equal(controlSettings({gestureCooldown:6000}).gestureCooldown,3000);
+});
+test('摄像头卡顿不会提前清空冷却，持续指向须放松后再触发',()=>{
+  const e=new Fusion(),frame={hand:finger(0,.2,'vertical')};
+  const step=(t,f=frame)=>e.update(f,t,undefined,850,{pointCooldown:2000});
+  step(0);step(60);
+  assert.equal(step(120).result.action,'next');
+  assert.equal(step(650).wait,1470);
+  for(let t=710;t<=3110;t+=60)assert.ok(!step(t).result);
+  for(let t=3170;t<=3530;t+=60)step(t,{});
+  step(3590);step(3650);
+  assert.equal(step(3710).result.action,'next');
+});
+test('冷却设为 0 也不能在断帧后重复发送持续的手势',()=>{
+  for(const hand of [finger(-.18),{label:'Thumb_Up',score:.99,x:.5}]){
+    const e=new Fusion(),out=[];
+    for(let t=0;t<5500;t+=50){
+      if(t>1450 && t<2250)continue;
+      const {result}=e.update({hand},t,undefined,850,{pointCooldown:0,gestureCooldown:0});
+      if(result)out.push(result.action);
+    }
+    assert.deepEqual(out,[hand.direction?'next':'like']);
+  }
+});
+test('损坏或空的偏好回退为默认设置',()=>{
+  for(const invalid of [null,0,true,'{}'])assert.deepEqual(controlSettings(invalid),controlSettings());
+});
+test('离屏暂停后卡顿不恢复手势控制，也不重复暂停',()=>{
+  const e=new Fusion(),step=(t,f={})=>e.update(f,t,undefined,850,{autoPause:true});
+  for(let t=0;t<10000;t+=100)step(t);
+  assert.equal(step(10000).result.action,'pause');
+  for(let t=11000;t<=22100;t+=100){
+    const s=step(t,t>12000?{hand:finger(.19)}:{});
+    assert.ok(s.away && !s.result);
+  }
+  assert.ok(step(22200,watching).arming);
 });

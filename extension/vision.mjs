@@ -38,7 +38,7 @@ async function initialize(delegate){
         const r=hand.recognizeForVideo(video,t), g=r.gestures[0]?.[0];
         if(r.landmarks[0]){
           out.points=r.landmarks[0];
-          const pose=indexTip(out.points,g?.categoryName,g?.score,r.worldLandmarks?.[0]);
+          const pose=indexTip(out.points,g?.categoryName,g?.score,r.worldLandmarks?.[0],enabled.switchAxis);
           out.hand={...pose,label:g?.categoryName,score:g?.score||0,x:out.points[9].x,y:out.points[9].y};
         }
       }

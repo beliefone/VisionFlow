@@ -82,5 +82,17 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     feed.evaluate("()=>{down.hidden=false;down.onclick=()=>move('button',1)}")
     assert send('next')=='已切换' and current()=='806'
     assert feed.evaluate('events')==['down']*6+['button']*2
-    print('Manual choice persisted, reversed and missing controls caused no extra commands')
+    panel.bring_to_front()
+    panel.click('#resetSettings')
+    panel.click('#resetDialog [value=reset]')
+    panel.wait_for_selector('#hint:text("已恢复默认设置")')
+    assert panel.input_value('#winNext')=='key'
+    panel.reload()
+    panel.wait_for_selector('#winNext')
+    assert panel.input_value('#winNext')=='key'
+    feed.bring_to_front()
+    # Re-enable the simulated keyboard after the delayed-response case.
+    feed.evaluate('window.ignoreKey=false')
+    assert send('next')=='已切换' and feed.evaluate('events.at(-1)')=='down'
+    print('Manual choice persisted, no extra commands, reset restored keyboard navigation')
     b.close()

@@ -30,10 +30,10 @@
       if(changes.winNext)selectMethod(changes.winNext.newValue);
     });
   }
-  let notice,timer;
+  let notice,timer,overlayMode;
   const names={quick:'提示',next:'下一条',prev:'上一条',play:'播放',pause:'暂停',like:'点赞',save:'收藏',clearSocial:'取消点赞和收藏'};
   function feedback(action,status){
-    if(!names[action] || document.visibilityState!=='visible')return;
+    if(overlayMode!=='all' || !names[action] || document.visibilityState!=='visible')return;
     if(!notice?.isConnected){
       notice=document.createElement('div');
       notice.setAttribute('role','status');
@@ -75,20 +75,40 @@
     }
     return white?false:null;
   }
-  let strip,handHint;
+  let strip,handHint,lastCue='';
+  function renderCue(){
+    if(!handHint)return;
+    const text=overlayMode==='all'?lastCue:'';
+    handHint.textContent=text;
+    handHint.hidden=!text;
+    strip.setAttribute('aria-description',text);
+  }
+  function placeStrip(){
+    if(!strip)return;
+    if(!overlayMode || overlayMode==='hidden'){strip.remove();return}
+    const host=document.fullscreenElement||document.body;
+    if(strip.parentNode!==host)host.append(strip);
+  }
+  vfWatchOverlay(mode=>{
+    overlayMode=mode;
+    if(mode!=='all'){
+      clearTimeout(timer);
+      notice?.remove();
+    }
+    renderCue();
+    placeStrip();
+  });
   function quickStatus({status,social,deniedAction,cue}){
     if(status==='hand'){
-      if(handHint?.isConnected){
-        handHint.textContent=cue;
-        handHint.hidden=!cue;
-        strip.setAttribute('aria-description',cue);
-      }
+      lastCue=cue||'';
+      renderCue();
       return;
     }
     if(status==='denied'){
       feedback(deniedAction,'请点“开启点赞收藏”，放松后再试');return;
     }
     strip?.remove();
+    strip=handHint=null;lastCue='';
     if(status==='off'){watching=false;trail.length=0;position=-1;backUntil=0;manualInput++;return}
     if(status!=='on' && status!=='loading'){feedback('quick',status);return}
     strip=document.createElement('div');strip.setAttribute('aria-label','视动后台控制');
@@ -114,11 +134,10 @@
     handHint=document.createElement('div');
     handHint.hidden=true;
     handHint.style.cssText='position:absolute;right:0;top:calc(100% + 5px);background:#0a171eee;padding:6px 10px;color:#88f6d8;border-radius:8px;white-space:nowrap;font:12px system-ui;pointer-events:none';
-    shadow.append(panel,handHint);(document.fullscreenElement||document.body).append(strip);
+    shadow.append(panel,handHint);
+    placeStrip();
   }
-  document.addEventListener('fullscreenchange',()=>{
-    if(strip?.isConnected)(document.fullscreenElement||document.body).append(strip);
-  });
+  document.addEventListener('fullscreenchange',placeStrip);
   const state=(el,action)=>{
     const toggle=el.closest('[aria-pressed],[aria-checked]')||el.querySelector('[aria-pressed],[aria-checked]');
     const val=toggle?.getAttribute('aria-pressed')??toggle?.getAttribute('aria-checked');

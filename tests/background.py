@@ -25,6 +25,12 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     toggle="""async()=>{const [tab]=await chrome.tabs.query({url:'https://www.douyin.com/*'});
       await serial(()=>toggleQuick(tab));return [await current(),await chrome.action.getBadgeText({})]}"""
     status="""async()=>{const run=await current();return run?camera(run,'state'):null}"""
+    # An interrupted settings write must not prevent offscreen initialization.
+    setup=b.new_page()
+    setup.goto(sw.url.rsplit('/',1)[0]+'/index.html')
+    setup.evaluate("localStorage.setItem('vf-settings','{')")
+    setup.close()
+    page.bring_to_front()
     print('start',sw.evaluate(toggle),flush=True)
     print('pages',[i.url for i in b.pages],flush=True)
     assert sw.evaluate('hasCamera()')
@@ -34,6 +40,7 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
         time.sleep(.2)
     print('camera',state,flush=True)
     assert state['frames']>=3 and not state['social']
+    assert state['hold']==850 and state['pointCooldown']==400 and state['gestureCooldown']==1000
     assert page.evaluate("!document.querySelector('video').paused")
     try:page.wait_for_function('window.pauses===1',timeout=14500)
     except Exception:
@@ -53,8 +60,34 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     panel.set_viewport_size({'width':470,'height':820})
     panel.screenshot(path=ext.parent/'.cache'/'mirror.png',full_page=True)
     assert panel.locator('#face,#head,#calibrate,#smileLevel,#nodLevel,[data-use]').count()==0
+    # Changing video overlays must not pause the camera or alter playback controls.
+    bar=page.locator('[aria-label="视动后台控制"]')
+    toast=page.locator('[role=status]')
+    overlay_cmd="async msg=>message((await current()).tabId,msg)"
+    assert panel.input_value('#overlayMode')=='all'
+    sw.evaluate(overlay_cmd,dict(action='quick',status='hand',cue='手势测试'))
+    assert bar.get_attribute('aria-description')=='手势测试'
+    sw.evaluate(overlay_cmd,dict(action='quick',status='denied',deniedAction='save'))
+    assert toast.is_visible()
+    panel.select_option('#overlayMode','controls')
+    toast.wait_for(state='detached',timeout=1000)
+    assert bar.is_visible() and not bar.get_attribute('aria-description')
+    sw.evaluate(overlay_cmd,dict(action='quick',status='hand',cue='移动中'))
+    sw.evaluate(overlay_cmd,dict(action='quick',status='denied',deniedAction='like'))
+    assert not bar.get_attribute('aria-description') and not toast.count()
+    panel.select_option('#overlayMode','hidden')
+    bar.wait_for(state='detached',timeout=1500)
+    page.evaluate("document.dispatchEvent(new Event('fullscreenchange'))")
+    assert sw.evaluate(overlay_cmd,dict(action='play'))=='正在播放'
+    assert not page.evaluate("document.querySelector('video').paused")
+    assert not bar.count() and not toast.count()
+    assert sw.evaluate(status)['switchAxis']=='horizontal'
+    panel.select_option('#switchAxis','vertical')
+    assert '↓ 下一条' in panel.locator('#axisHint').inner_text()
     panel.uncheck('#autoPause')
     panel.select_option('#fingerLevel','light')
+    panel.locator('#pointCooldown').fill('200')
+    panel.locator('#gestureCooldown').fill('0')
     panel.locator('#duration').fill('1050')
     for _ in range(25):
         if sw.evaluate(status)['hold']==1050:break
@@ -74,11 +107,40 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
         if not record['previewing'] and record['frames']>frames:break
         time.sleep(.1)
     assert not record['previewing'] and record['frames']>frames
+    assert record['switchAxis']=='vertical'
+    assert record['pointCooldown']==200 and record['gestureCooldown']==0
     print('popup closed, camera still active',record,flush=True)
     for _ in range(30):
         if sw.evaluate(status)['social']:break
         time.sleep(.1)
     assert sw.evaluate(status)['social']
+    with b.expect_page() as again:
+        sw.evaluate('openPanel()')
+    reopened=again.value
+    reopened.wait_for_selector('#screenLabel:text("实时预览")',timeout=8500)
+    assert reopened.input_value('#gestureCooldown')=='0'
+    assert reopened.input_value('#overlayMode')=='hidden'
+    assert not bar.count() and not toast.count()
+    reopened.select_option('#overlayMode','all')
+    bar.wait_for(state='visible',timeout=2000)
+    assert sw.evaluate(overlay_cmd,dict(action='pause'))=='已暂停'
+    assert toast.is_visible()
+    reopened.select_option('#overlayMode','hidden')
+    bar.wait_for(state='detached',timeout=1500)
+    reopened.click('#resetSettings')
+    reopened.click('#resetDialog [value=reset]')
+    reopened.wait_for_selector('#hint:text("已恢复默认设置")')
+    for _ in range(30):
+        reset=sw.evaluate(status)
+        if reset['hold']==850 and not reset['social'] and reset['switchAxis']=='horizontal':break
+        time.sleep(.1)
+    assert reset['pointCooldown']==400 and reset['gestureCooldown']==1000
+    assert reset['autoPause'] and reset['hold']==850 and not reset['social']
+    assert reset['fingerLevel']=='sensitive' and reset['switchAxis']=='horizontal'
+    assert reset['frames']>record['frames']
+    bar.wait_for(state='visible',timeout=2000)
+    assert reopened.input_value('#overlayMode')=='all'
+    reopened.close()
     assert sw.evaluate(toggle)==[None,'']
     assert not sw.evaluate('hasCamera()')
     cmds="""async()=>{const [tab]=await chrome.tabs.query({url:'https://www.douyin.com/*'});

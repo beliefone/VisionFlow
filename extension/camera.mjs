@@ -72,5 +72,9 @@ export function cameraPicker(select){
   navigator.mediaDevices?.addEventListener('devicechange',refresh);
   window.addEventListener('storage',e=>{if(e.key===cameraKey)refresh()});
   refresh();
-  return {refresh,showActive};
+  function reset(){
+    localStorage.removeItem(cameraKey);
+    if(!active)refresh();
+  }
+  return {refresh,showActive,reset};
 }

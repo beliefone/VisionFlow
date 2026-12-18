@@ -2,13 +2,22 @@
 
 单手控制网页版视频。食指向右，在短视频里看下一条，在长视频里快进 10 秒。张掌暂停，握拳播放。摄像头画面在本机处理。
 
-**[下载 Chromium 版](https://github.com/beliefone/VisionFlow/releases/download/v0.6.0/VisionFlow-Chromium-0.6.0.zip)** · **[下载 Firefox 试用版](https://github.com/beliefone/VisionFlow/releases/download/v0.6.0/VisionFlow-Firefox-0.6.0.zip)** · [版本说明](https://github.com/beliefone/VisionFlow/releases/tag/v0.6.0) · [详细指南](GUIDE.md)
+**[下载 Chromium 版](https://github.com/beliefone/VisionFlow/releases/download/v0.6.3/VisionFlow-Chromium-0.6.3.zip)** · **[下载 Firefox 试用版](https://github.com/beliefone/VisionFlow/releases/download/v0.6.3/VisionFlow-Firefox-0.6.3.zip)** · [版本说明](https://github.com/beliefone/VisionFlow/releases/tag/v0.6.3) · [详细指南](GUIDE.md)
 
-v0.6.0 只用手势发送操作指令。旧版 [v0.5.2](https://github.com/beliefone/VisionFlow/releases/tag/v0.5.2) 仍可下载。升级时请停用旧版，避免两个版本同时响应。
+**v0.6.3 可以自定义换片方向、指令间隔和视频页提示。** 升级时请停用重复安装的旧版，避免两个版本同时响应。仍可下载 [v0.6.0](https://github.com/beliefone/VisionFlow/releases/tag/v0.6.0) 和 [v0.5.2](https://github.com/beliefone/VisionFlow/releases/tag/v0.5.2)。
+
+## 调整手势和提示
+
+打开控制台，在「手势识别」下调整设置，选择会保存在本机。
+
+- **换片方向**　默认左指上一条、右指下一条。抖音、小红书视频和 YouTube Shorts 也可选择上指上一条、下指下一条。普通长视频始终用左右指向调整进度。
+- **指令冷却时间**　换片与进度默认 400 ms，其他手势默认 1000 ms。调到 0 可以取消额外等待，仍需放松手势再操作。
+- **视频页提示**　选「全部隐藏」可移除视频上所有视动提示和按钮。后台模式也可选「仅保留控制条」。隐藏后手势仍生效，Chrome 和 Edge 用户可以右键点击扩展图标，选择「打开视动控制台」。单击图标可停止后台识别。
+- **恢复默认设置**　确认后恢复各项默认值，重新开启离屏暂停并关闭手势点赞收藏权限。已点赞和收藏的视频不受影响。
 
 ## 支持哪些页面
 
-| 播放页 | 食指向左 | 食指向右 |
+| 播放页 | 向左指（默认） | 向右指（默认） |
 | --- | --- | --- |
 | 抖音推荐页、YouTube Shorts | 上一条 | 下一条 |
 | 小红书视频笔记 | 上一篇 | 下一篇 |
@@ -39,16 +48,16 @@ Brave、Opera、Vivaldi 可以尝试同一个 Chromium 包。后台识别需要�
 
 | 手势 | 操作 | 使用提示 |
 | --- | --- | --- |
-| 食指向左 / 右 | 换片或调整进度 | 按自己的左右指，斜着也行。默认保持约 0.12 秒 |
+| 食指按选定方向指 | 换片或调整进度 | 只伸食指，斜着也行。默认保持约 0.12 秒 |
 | 张开手掌 | 暂停 | 掌心朝镜头，停稳约 0.55 秒 |
 | 握拳 | 播放 | 保持约 0.75 秒 |
 | 竖拇指 | 抖音点赞 | 等进度条满 |
 | 比 V | 抖音收藏 | 伸直并分开食指和中指 |
 | 拇指朝下 | 同时取消抖音点赞和收藏 | 会取消此前手动添加的项目 |
 
-只让一只手入镜。右指时只伸出食指，其余手指收起。每次只触发一次，收回食指或放下手再做下一次。滑动、挥手不会换片。
+只让一只手入镜。指向时只伸出食指，其余手指收起。每次只触发一次，收回食指或放下手再做下一次。滑动、挥手不会换片。
 
-> **抖音账号操作默认关闭。** 点页面右上角「开启点赞收藏」后才会实际操作账号，小窗模式在连接时勾选授权。状态无法确定的项目会跳过。其他网站只提供播放控制。
+> **抖音账号操作默认关闭。** 在页面右上角或控制台点「开启点赞收藏」后才会实际操作账号，小窗模式在连接时勾选授权。状态无法确定的项目会跳过。其他网站只提供播放控制。
 
 ## 设置与常见问题
 

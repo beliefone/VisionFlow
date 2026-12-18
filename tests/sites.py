@@ -93,6 +93,11 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     assert panel.locator('#quickSocial').is_hidden()
     assert '哔哩哔哩' in panel.locator('#mode').inner_text()
     assert '10 秒' in panel.locator('#target').inner_text()
+    panel.select_option('#switchAxis','vertical')
+    assert '左右' in panel.locator('#fingerParams').inner_text()
+    assert '长视频' in panel.locator('#axisHint').inner_text()
+    panel.wait_for_timeout(300)
+    assert sw.evaluate("async()=> (await camera(await current(),'state')).switchAxis")=='horizontal'
     assert not sw.evaluate(toggle)
     print('Bilibili background capture and linked panel passed')
     b.close()

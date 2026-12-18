@@ -21,9 +21,11 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     page.set_viewport_size({'width':470,'height':820})
     page.goto(sw.url.rsplit('/',1)[0]+'/index.html')
     page.wait_for_selector('#hand')
+    page.wait_for_selector('#overlayMode')
     page.screenshot(path=cache/'panel.png',full_page=True)
     assert page.locator('#face,#head,#smileLevel,#nodLevel,#calibrate,[data-use]').count()==0
     assert '120 ms' in page.locator('#fingerParams').inner_text()
+    assert page.input_value('#switchAxis')=='horizontal'
     page.select_option('#fingerLevel','light')
     page.evaluate("localStorage.setItem('vf-settings',JSON.stringify({enabled:{face:true,head:true,hand:false}}))")
     page.reload()
@@ -232,6 +234,44 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     assert page.locator('#mode').inner_text()=='已连接抖音'
     page.click('#camera')
     assert not page.locator('#lock').is_visible()
+    page.select_option('#switchAxis','vertical')
+    page.locator('#pointCooldown').fill('0')
+    page.locator('#gestureCooldown').fill('1550')
+    page.locator('#duration').fill('1050')
+    page.select_option('#backend','CPU')
+    page.uncheck('#autoPause')
+    page.select_option('#fingerLevel','standard')
+    page.evaluate("localStorage.setItem('vf-cameraId','missing-id')")
+    page.reload()
+    page.wait_for_selector('#axisHint:text("↑ 上一条")')
+    assert page.input_value('#switchAxis')=='vertical'
+    assert page.input_value('#pointCooldown')=='0' and page.input_value('#gestureCooldown')=='1550'
+    assert page.locator('#pointMs').inner_text()=='0 ms' and page.locator('#gestureMs').inner_text()=='1550 ms'
+    assert page.input_value('#duration')=='1050' and page.input_value('#backend')=='CPU'
+    assert not page.is_checked('#autoPause')
+    page.click('#resetSettings')
+    page.click('#resetDialog [value=cancel]')
+    assert page.input_value('#gestureCooldown')=='1550' and page.input_value('#switchAxis')=='vertical'
+    page.click('#guide')
+    mapping=page.locator('#mapping').inner_text()
+    assert '食指向下' in mapping and '食指向上' in mapping and '食指向左' not in mapping
+    page.click('#help button')
+    page.click('#demo')
+    page.wait_for_selector('.event:has-text("食指向下"):has-text("下一条")',timeout=5000)
+    page.wait_for_selector('.event:has-text("食指向上"):has-text("上一条")',timeout=7000)
+    page.click('#camera')
+    page.click('#resetSettings')
+    page.click('#resetDialog [value=reset]')
+    page.wait_for_selector('#hint:text("已恢复默认设置")')
+    assert page.locator('.event').count()>=2
+    for attempt in range(2):
+        if attempt:page.reload()
+        page.wait_for_selector('#fingerParams:text("120 ms")')
+        for key,value in [('duration','850'),('pointCooldown','400'),('gestureCooldown','1000'),
+                          ('backend','auto'),('fingerLevel','sensitive'),('switchAxis','horizontal')]:
+            assert page.input_value('#'+key)==value,key
+        assert page.is_checked('#autoPause')
+        assert page.evaluate("localStorage.getItem('vf-cameraId')")==None
     page.goto((root/'VisionFlow.html').as_uri())
     page.wait_for_selector('#hand')
     assert page.locator('#connect').inner_text()=='连接说明'

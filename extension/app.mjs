@@ -1,4 +1,4 @@
-import {actions, commands, Fusion, fingerSettings, isSocial} from './engine.mjs';
+import {actions, commandsForAxis, commandAction, switchAxis, controlSettings, readControlSettings, Fusion, fingerSettings, isSocial} from './engine.mjs';
 import {loadModels} from './vision.mjs';
 import {openCamera,cameraPicker,cameraHelp} from './camera.mjs';
 const $=id=>document.getElementById(id), video=document.querySelector('video');
@@ -12,6 +12,7 @@ const ctx=document.querySelector('canvas').getContext('2d'), W=848,H=526;
 const engine=new Fusion(), enabled={hand:true}, logs=[];
 let site=null;
 let kind='', gen=0, url, stream, models, modelPromise, raf, vfc, target=null, canSocial=false;
+let modelBackend;
 let mirror=null,previewChannel,heartbeat;
 let locked=false, revision=0, lastResult=-Infinity;
 const isExtension=!!vfAPI?.runtime?.id;
@@ -19,10 +20,10 @@ const panelOnly=isExtension && !vfAPI.runtime.getManifest().permissions.includes
 const actionName=action=>vfAction(site,action,actions[action]);
 const targetLabel=()=>site?.seek?'后退 / 快进 10 秒':canSocial?'允许点赞和收藏':'仅播放与切换';
 
-$('backend').onchange=()=>{
+function releaseModels(){
   modelPromise?.then(m=>m.close(),()=>{});
   modelPromise=models=null;
-};
+}
 const labels={mirror:'后台摄像头',camera:'摄像头',file:'本地视频',demo:'模拟信号',image:'图片测试'};
 const setHint=s=>$('hint').textContent=s;
 const show=(id,value)=>$(id).textContent=value;
@@ -47,11 +48,47 @@ function suspend(value){
   setHint(locked?'已暂停发送指令，调整完成后点击恢复控制。':'放下手片刻即可开始控制。');
 }
 $('lock').onclick=()=>suspend(!locked);
+const cooldownOptions=()=>({pointCooldown:+$('pointCooldown').value,gestureCooldown:+$('gestureCooldown').value});
 function saveSettings(){
-  if(!isExtension)return;
-  localStorage.setItem('vf-settings',JSON.stringify({hold:+$('duration').value,autoPause:$('autoPause').checked,backend:$('backend').value}));
+  try{
+    localStorage.setItem('vf-settings',JSON.stringify({
+      hold:+$('duration').value,...cooldownOptions(),autoPause:$('autoPause').checked,backend:$('backend').value
+    }));
+    return true;
+  }catch{return false}
 }
+function applySettings(config=controlSettings()){
+  $('duration').value=config.hold;
+  $('pointCooldown').value=config.pointCooldown;
+  $('gestureCooldown').value=config.gestureCooldown;
+  $('autoPause').checked=config.autoPause;
+  $('backend').value=config.backend;
+}
+applySettings(readControlSettings());
+$('backend').onchange=()=>{
+  releaseModels();
+  if(!saveSettings())setHint('当前设置无法保存，关闭窗口后失效。');
+};
 if(isExtension){
+  const overlay=$('overlayMode');
+  if(panelOnly)overlay.querySelector('[value=controls]').remove();
+  const displayOverlay=mode=>{
+    overlay.value=panelOnly && mode==='controls'?'hidden':mode;
+    show('overlayHint',panelOnly?'只影响视频页提示':overlay.value==='hidden'?
+      '右键扩展图标打开控制台':overlay.value==='controls'?'隐藏手势和操作提示':'显示手势和操作提示');
+  };
+  await vfWatchOverlay(displayOverlay);
+  $('overlayOptions').hidden=false;
+  overlay.onchange=async()=>{
+    const mode=overlay.value;
+    try{
+      await vfAPI.storage.local.set({overlayMode:mode});
+    }catch{
+      const prefs=await vfAPI.storage.local.get('overlayMode').catch(()=>({}));
+      displayOverlay(prefs.overlayMode||'all');
+      setHint('视频页提示设置未保存，请重试。');
+    }
+  };
   if(/^Win/i.test(navigator.platform)||navigator.userAgentData?.platform==='Windows'){
     const method=$('winNext');
     const prefs=await vfAPI.storage.local.get('winNext');
@@ -60,13 +97,8 @@ if(isExtension){
       await vfAPI.storage.local.set({winNext:method.value});
       setHint('已保存，下次切换视频时生效。');
     };
-    $('winOptions').hidden=false;
+    $('winOptions').hidden=$('resetWin').hidden=false;
   }
-  const prefs=JSON.parse(localStorage.getItem('vf-settings')||'{}');
-  $('autoPause').checked=prefs.autoPause!==false;
-  if(prefs.hold){$('duration').value=prefs.hold;show('ms',prefs.hold+' ms')}
-  if(prefs.backend)$('backend').value=prefs.backend;
-  $('backend').addEventListener('change',saveSettings);
   vfAPI.runtime.onMessage.addListener((msg,sender,reply)=>{
     if(sender.id!==vfAPI.runtime.id || sender.tab)return;
     if(msg.type==='vf-release'){
@@ -78,12 +110,14 @@ if(isExtension){
 }
 $('autoPause').onchange=()=>settingsChanged();
 function settingsChanged(){
-  saveSettings();
+  const saved=saveSettings();
   if(target!==null)suspend(true);
   else {engine.reset();resetDecision()}
+  if(!saved)setHint('当前设置无法保存，关闭窗口后失效。');
+  return saved;
 }
 function detach(){
-  target=null;site=null;canSocial=false;engine.reset();locked=false;resetDecision();
+  target=null;site=null;canSocial=false;engine.reset();locked=false;resetDecision();showGestureSettings();
   $('checks').hidden=true;$('lock').hidden=true;document.body.classList.remove('locked');
   document.body.classList.remove('live');show('mode','模拟模式');
   show('target','仅显示识别结果');show('connect',isExtension?'连接视频页':'连接说明');
@@ -113,7 +147,7 @@ function confirmAccess(id,destination=site){
   $('social').checked=canSocial;dialog.returnValue='cancel';
   dialog.onclose=()=>{
     if(dialog.returnValue!=='ok'||rev!==revision)return;
-    target=id;site=destination;canSocial=!!site.social && $('social').checked;
+    target=id;site=destination;showGestureSettings();canSocial=!!site.social && $('social').checked;
     $('permissions').hidden=!site.social;
     show('tryPrev',site.seek?'后退 10 秒':'试切上一条');
     show('tryNext',site.seek?'快进 10 秒':'试切下一条');
@@ -135,24 +169,38 @@ for(const [id,action] of [['tryPrev','prev'],['tryNext','next']]){
     if(target===null||locked||kind!=='camera')return;
     const rev=revision;
     $('tryPrev').disabled=$('tryNext').disabled=true;
-    engine.reset();engine.until=performance.now()+1400;
+    engine.reset();engine.startCooldown(performance.now(),true,cooldownOptions());
     setDecision(actionName(action),'手动测试中');
     await resolve({action,events:[{name:'手动测试'}]});
     if(rev===revision)$('tryPrev').disabled=$('tryNext').disabled=false;
   };
 }
-for(const [mode,name,action] of commands){
-  const row=document.createElement('div');
-  const label=action==='next'?'下一条 / 快进':action==='prev'?'上一条 / 后退':actions[action];
-  row.innerHTML='<span>'+name+'</span><b>'+label+'</b>';
-  $('mapping').append(row);
-}
-$('guide').onclick=()=>$('help').showModal();
-const gestureOptions=()=>({fingerLevel:$('fingerLevel').value});
+const axisSelect=$('switchAxis');
+try{axisSelect.value=switchAxis(localStorage.getItem('vf-switchAxis'))}catch{}
+const activeAxis=()=>switchAxis(axisSelect.value,site);
+const gestureOptions=()=>({...cooldownOptions(),fingerLevel:$('fingerLevel').value,switchAxis:activeAxis()});
+$('guide').onclick=()=>{
+  $('mapping').replaceChildren();
+  for(const [,name,action] of commandsForAxis(activeAxis())){
+    const row=document.createElement('div');
+    row.innerHTML='<span>'+name+'</span><b>'+actionName(action)+'</b>';
+    $('mapping').append(row);
+  }
+  $('help').showModal();
+};
 function showGestureSettings(){
+  show('ms',$('duration').value+' ms');
+  show('pointMs',$('pointCooldown').value+' ms');
+  show('gestureMs',$('gestureCooldown').value+' ms');
   const {pointMs}=fingerSettings(+$('duration').value,$('fingerLevel').value);
-  show('fingerParams','左右指向 · 保持 '+pointMs+' ms');
+  const vertical=activeAxis()==='vertical';
+  show('axisHint',site?.seek?'长视频仍用左右调整进度':vertical?'↑ 上一条　↓ 下一条':'← 上一条　→ 下一条');
+  show('fingerParams',(vertical?'上下':'左右')+'指向 · 保持 '+pointMs+' ms');
 }
+axisSelect.onchange=()=>{
+  try{localStorage.setItem('vf-switchAxis',axisSelect.value)}catch{}
+  showGestureSettings();settingsChanged();
+};
 const level=$('fingerLevel');
 try{
   const saved=localStorage.getItem('vf-fingerLevel');
@@ -163,7 +211,42 @@ level.onchange=()=>{
   showGestureSettings();settingsChanged();
 };
 showGestureSettings();
-$('duration').oninput=()=>{show('ms',$('duration').value+' ms');showGestureSettings();settingsChanged()};
+for(const id of ['duration','pointCooldown','gestureCooldown']){
+  $(id).oninput=()=>{showGestureSettings();settingsChanged()};
+}
+const resetDialog=$('resetDialog');
+$('resetSettings').onclick=()=>{
+  resetDialog.returnValue='cancel';
+  resetDialog.showModal();
+};
+resetDialog.onclose=async()=>{
+  if(resetDialog.returnValue!=='reset')return;
+  const button=$('resetSettings');
+  button.disabled=true;
+  try{
+    applySettings();
+    axisSelect.value='horizontal';level.value='sensitive';
+    $('winNext').value='key';
+    $('social').checked=false;
+    canSocial=false;
+    if(target!==null){
+      show('target',targetLabel());
+      show('permissions','点赞收藏未开启');
+      $('permissions').classList.remove('allowed');
+    }
+    showGestureSettings();
+    const saved=settingsChanged();
+    localStorage.removeItem('vf-switchAxis');
+    localStorage.removeItem('vf-fingerLevel');
+    cameras.reset();
+    if(mirror?.site.social)await controlQuick('disableSocial');
+    if(isExtension)await vfAPI.storage.local.remove(['winNext','overlayMode']);
+    if(!saved)throw Error('Settings not saved');
+    setHint('已恢复默认设置。'+(target!==null?'点击「恢复控制」继续。':kind?'设备选择下次启动时生效。':''));
+  }catch{
+    setHint('部分设置未能重置，请重新打开控制台核对。');
+  }finally{button.disabled=false}
+};
 function displayRows(rows){
   const r=rows.hand;
   $('hand').querySelector('span').textContent=r?r.name+(r.release?' · 请先放松':
@@ -208,13 +291,13 @@ async function resolve({action,events},reported){
   }
   lastResult=performance.now();setDecision(name,entry[4],symbols[action]||'!');log();
 }
-const byName=new Map(commands.map(([,name,action])=>[name,action]));
 const intent=document.querySelector('.intent');
 function renderDecision(state,t,waiting){
   const {result,pending,rows,wait,arming}=state;
   intent.style.removeProperty('--progress');
   if(arming){setDecision('准备中','请先放松');return}
-  if(waiting)setHint(site?.seek?'食指向左后退 10 秒，向右快进 10 秒。':'食指向右指下一条，向左指上一条。');
+  if(waiting)setHint(site?.seek?'食指向左后退 10 秒，向右快进 10 秒。':
+    activeAxis()==='vertical'?'食指向上指上一条，向下指下一条。':'食指向左指上一条，向右指下一条。');
   if(result){resolve(result);return}
   if(state.away){setDecision('离屏已满 10 秒','回来后请主动播放');return}
   if(site?.social && state.denied.length && !pending.length && !wait){
@@ -228,14 +311,14 @@ function renderDecision(state,t,waiting){
     return;
   }
   const candidate=Object.values(rows).filter(r=>r?.progress>0 && r.progress<1 &&
-    ((!mirror && target===null) || canSocial || !isSocial(byName.get(r.name))))
+    ((!mirror && target===null) || canSocial || !isSocial(commandAction(r.name))))
     .sort((a,b)=>b.progress-a.progress)[0];
   if(candidate){
     intent.style.setProperty('--progress',candidate.progress*100+'%');
-    setDecision(actionName(byName.get(candidate.name)),candidate.name+' · 保持中');return;
+    setDecision(actionName(commandAction(candidate.name)),candidate.name+' · 保持中');return;
   }
   if(site?.social && (mirror || target!==null) && !canSocial){
-    const blocked=isSocial(byName.get(rows.hand?.name)) && rows.hand;
+    const blocked=isSocial(commandAction(rows.hand?.name)) && rows.hand;
     if(blocked){
       setDecision('已识别'+blocked.name,mirror?'点“开启点赞收藏”授权':'点“点赞收藏未开启”授权');return;
     }
@@ -293,9 +376,10 @@ function draw(frame={},media=video){
   }
 }
 function demoFrame(ms){
-  if(ms%3700>=2150)return {};
-  const stage=Math.floor(ms/3700)%7;
-  if(stage<2)return {hand:{x:.5,y:.6,pointing:true,direction:stage?'食指向左':'食指向右'}};
+  const period=Math.max(3700,2250+Math.max(+$('pointCooldown').value,+$('gestureCooldown').value));
+  if(ms%period>=2150)return {};
+  const stage=Math.floor(ms/period)%7;
+  if(stage<2)return {hand:{x:.5,y:.6,pointing:true,direction:commandsForAxis(activeAxis())[stage][1]}};
   return {hand:{label:['Open_Palm','Closed_Fist','Thumb_Up','Victory','Thumb_Down'][stage-2],x:.5,score:.94}};
 }
 function stop(message){
@@ -321,7 +405,9 @@ async function start(type,file){
     if(type!=='demo'){
       setHint('正在加载本地 MediaPipe 模型…');
       $('backend').disabled=true;
-      models=await (modelPromise??=loadModels($('backend').value));
+      if(modelPromise && modelBackend!==$('backend').value)releaseModels();
+      modelBackend=$('backend').value;
+      models=await (modelPromise??=loadModels(modelBackend));
       if(token!==gen)return;
       show('timing',models.delegate+' · 已就绪');
       if(type==='image'){
@@ -329,11 +415,11 @@ async function start(type,file){
         img.src=url=URL.createObjectURL(file);
         await img.decode();
         if(token!==gen)return;
-        const data=models.detect(img,performance.now(),enabled);
+        const data=models.detect(img,performance.now(),{...enabled,switchAxis:activeAxis()});
         const {rows}=engine.update(data,0,enabled,+$('duration').value,gestureOptions());
         displayRows(rows);draw(data,img);
         show('screenLabel','单帧检测 · 不触发指令');
-        const found=Object.values(rows).filter(r=>byName.has(r?.name));
+        const found=Object.values(rows).filter(r=>commandAction(r?.name));
         setDecision(found.map(r=>r.name).join(' + ')||'未发现静态指令','单帧预览');
         setHint('手部关键点 '+(data.points?.length||0)+' 个。图片不参与时序判断。');
         return;
@@ -350,7 +436,7 @@ async function start(type,file){
       await video.play();if(token!==gen)return;
       show('screenLabel','本地识别');setHint(type==='camera'?(isExtension?'当前仅模拟，可连接视频页。':'本地预览中，控制网页请用扩展。'):'本地视频仅模拟，播放完毕后自动停止。');
     }else{
-      setHint('轮播食指左右指向、张掌、握拳、竖拇指、比 V 和拇指朝下。未启用模型。');
+      setHint('轮播所选食指指向、张掌、握拳、竖拇指、比 V 和拇指朝下。未启用模型。');
       show('screenLabel','模拟信号 · 非实测');
     }
     let last=-1000,vt=-1,frames=0,begin=performance.now(),fpsAt=begin,cost=0;
@@ -364,7 +450,7 @@ async function start(type,file){
         vt=video.currentTime;last=t;
         try{
           const autoPause=type==='camera' && $('autoPause').checked && !locked;
-          const frame=type==='demo'?demoFrame(t-begin):models.detect(video,t,{hand:true,attention:autoPause});
+          const frame=type==='demo'?demoFrame(t-begin):models.detect(video,t,{hand:true,attention:autoPause,switchAxis:activeAxis()});
           cost+=performance.now()-t;
           draw(frame);
           {
@@ -422,7 +508,7 @@ function showQuick(run){
     return;
   }
   if(run.id!==mirror?.id){
-    endPreview();stop();kind='mirror';mirror=run;site=run.site;
+    endPreview();stop();kind='mirror';mirror=run;site=run.site;showGestureSettings();
     document.body.classList.add('live','mirroring');
     show('source','后台摄像头');show('screenLabel','正在连接预览…');
     showCamera('正在连接…');

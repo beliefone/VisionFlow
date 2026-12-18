@@ -29,3 +29,19 @@ function vfAction(site,action,fallback){
   if(site?.seek && action==='prev')return '后退 10 秒';
   return fallback;
 }
+
+// The controls and content scripts share this preference across all sites.
+function vfWatchOverlay(render){
+  const storage=vfAPI.storage.local;
+  const apply=value=>render(['controls','hidden'].includes(value)?value:'all');
+  let changed=false;
+  storage.onChanged.addListener(changes=>{
+    if(!changes.overlayMode)return;
+    changed=true;
+    apply(changes.overlayMode.newValue);
+  });
+  // A late initial read must not overwrite a newer selection.
+  return storage.get('overlayMode').then(prefs=>{
+    if(!changed)apply(prefs.overlayMode);
+  },()=>{if(!changed)apply('all')});
+}

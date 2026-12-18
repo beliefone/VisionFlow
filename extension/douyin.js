@@ -23,10 +23,10 @@
   }
   const windows=/^Win/i.test(navigator.platform)||navigator.userAgentData?.platform==='Windows';
   let winNext='key';
-  if(windows){
+  if(windows && vfSite(location.href)?.social){
     const selectMethod=value=>{winNext=value==='button'?'button':'key'};
-    chrome.storage.local.get('winNext').then(prefs=>selectMethod(prefs.winNext));
-    chrome.storage.local.onChanged.addListener(changes=>{
+    vfAPI.storage.local.get('winNext').then(prefs=>selectMethod(prefs.winNext));
+    vfAPI.storage.local.onChanged.addListener(changes=>{
       if(changes.winNext)selectMethod(changes.winNext.newValue);
     });
   }
@@ -41,7 +41,7 @@
       (document.fullscreenElement||document.body).append(notice);
     }
     const method=windows && action==='next' && route.next?(route.next==='key'?' · ↓ 键':' · 页面按钮'):'';
-    notice.textContent='视动 · '+names[action]+method+'　'+status;
+    notice.textContent='视动 · '+vfAction(vfSite(location.href),action,names[action])+method+'　'+status;
     clearTimeout(timer);
     timer=setTimeout(()=>notice.remove(),1500);
   }
@@ -104,18 +104,21 @@
       b.onclick=e=>{
         if(!e.isTrusted)return;
         e.stopPropagation();
-        chrome.runtime.sendMessage({channel:'vf-control',op}).catch(()=>strip.remove());
+        vfAPI.runtime.sendMessage({channel:'vf-control',op}).catch(()=>strip.remove());
       };
       panel.append(b);
     };
     if(status==='on')control('控制台','panel');
-    if(status==='on')control(social?'关闭点赞收藏':'开启点赞收藏','social');
+    if(status==='on' && vfSite(location.href)?.social)control(social?'关闭点赞收藏':'开启点赞收藏','social');
     control('停止','stop');
     handHint=document.createElement('div');
     handHint.hidden=true;
     handHint.style.cssText='position:absolute;right:0;top:calc(100% + 5px);background:#0a171eee;padding:6px 10px;color:#88f6d8;border-radius:8px;white-space:nowrap;font:12px system-ui;pointer-events:none';
-    shadow.append(panel,handHint);document.body.append(strip);
+    shadow.append(panel,handHint);(document.fullscreenElement||document.body).append(strip);
   }
+  document.addEventListener('fullscreenchange',()=>{
+    if(strip?.isConnected)(document.fullscreenElement||document.body).append(strip);
+  });
   const state=(el,action)=>{
     const toggle=el.closest('[aria-pressed],[aria-checked]')||el.querySelector('[aria-pressed],[aria-checked]');
     const val=toggle?.getAttribute('aria-pressed')??toggle?.getAttribute('aria-checked');
@@ -215,7 +218,9 @@
   },true);
   const editing=()=>document.activeElement?.isContentEditable ||
     document.activeElement?.closest('input,textarea,select,[role=textbox]') ||
-    find(document,'dialog[open],[role=dialog],[aria-modal=true]');
+    [...document.querySelectorAll('dialog[open],[role=dialog],[aria-modal=true]')].some(el=>
+      visible(el) && !(vfSite(location.href)?.notes &&
+        (el.matches('#noteContainer,.note-container') || el.querySelector('#noteContainer,.note-container'))));
   function switchButton(down){
     const exact=down?'[data-e2e="video-switch-next-arrow"]':
       '[data-e2e="video-switch-prev-arrow"],[data-e2e="video-switch-pre-arrow"],[data-e2e="video-switch-up-arrow"],[data-e2e="video-switch-previous-arrow"]';
@@ -333,15 +338,57 @@
     if(!down && !expected)return '视频已变更，缺少上一条记录';
     return down?'已切换':'已回到上一条';
   }
-  async function run(action){
-    if(document.visibilityState!=='visible')return '抖音标签页不可见';
-    if(editing())return '输入中或弹窗未关闭';
-    const root=feed()||document;
-    const video=currentVideo(root);
-    if(!video)return '无法唯一定位视频，请打开推荐页';
-    if(action==='probe'){
-      watching=true;remember(snapshot(root,video));return '已连接';
+  function player(site){
+    if(site.social)return feed()||document;
+    if(site.notes)return find(document,'#noteContainer,.note-detail-mask .note-container,.note-container');
+    const selector=site.shorts?'ytd-reel-video-renderer[is-active],ytd-shorts [is-active]':
+      '#movie_player,#bilibili-player,.bpx-player-container,#player-container,#tenvideo_player,#flashbox';
+    const root=find(document,selector);
+    return root && root.querySelector('video')?root:document;
+  }
+  async function shortStep(site,down,video){
+    const before=location.pathname;
+    const source=video.currentSrc;
+    const selector=site.notes?(down?
+      '.arrow-controller.right .btn-wrapper,.arrow-controller.down .btn-wrapper,[aria-label="下一篇笔记"],[title="下一篇笔记"]':
+      '.arrow-controller.left .btn-wrapper,.arrow-controller.up .btn-wrapper,[aria-label="上一篇笔记"],[title="上一篇笔记"]'):
+      down?'#navigation-button-down button,button[aria-label="Next video"],button[aria-label="下一个视频"]':
+      '#navigation-button-up button,button[aria-label="Previous video"],button[aria-label="上一个视频"]';
+    const button=find(document,selector);
+    if(site.notes && !button)return '请在带有上下篇按钮的视频笔记中使用';
+    if(button?.closest('[disabled],[aria-disabled=true]'))return '切换按钮不可用';
+    switchOnce(button?'button':'key',down,button,video);
+    for(let i=0;i<14;i++){
+      await sleep(90);
+      if(document.hidden || editing())break;
+      if(vfSite(location.href)?.name!==site.name)break;
+      if(location.pathname!==before || (source && video.currentSrc && source!==video.currentSrc))return '已切换';
     }
+    return '已发送，未确认切换';
+  }
+  async function seek(video,down){
+    const from=video.currentTime;
+    if(!Number.isFinite(video.duration)||video.duration<=0||!Number.isFinite(from))return '直播或视频尚未就绪，无法调整进度';
+    const to=Math.min(video.duration,Math.max(0,from+(down?10:-10)));
+    if(to===from)return down?'已到结尾':'已到开头';
+    try{video.currentTime=to}catch{return '播放器不允许调整进度'}
+    await sleep(160);
+    return video.isConnected && Math.abs(video.currentTime-to)<1?'已跳至 '+Math.floor(to)+' 秒':'未确认进度变化';
+  }
+  async function run(action){
+    if(document.visibilityState!=='visible')return '视频标签页不可见';
+    if(editing())return '输入中或弹窗未关闭';
+    const site=vfSite(location.href);
+    if(!site)return '请打开支持的视频播放页';
+    const root=player(site),video=root && currentVideo(root);
+    if(!video && site.notes)return '请打开小红书视频笔记，图文笔记不执行手势';
+    if(!video)return '无法唯一定位视频，请打开播放页';
+    if(action==='probe'){
+      if(site.social){watching=true;remember(snapshot(root,video))}
+      return '已连接';
+    }
+    if(!site.social && !['play','pause','next','prev'].includes(action))return '该网站仅支持播放控制';
+    if(!site.social && video.closest('.ad-showing,.ad-interrupting'))return '广告播放中，已跳过';
     if(action==='pause'){
       video.pause();
       await sleep(150);
@@ -352,7 +399,11 @@
       if(navigating)return '正在切换，请稍候';
       navigating=true;
       clearTimeout(playTimer);
-      try{return await navigate(action,root,video)}
+      try{
+        if(site.seek)return await seek(video,action==='next');
+        if(site.shorts || site.notes)return await shortStep(site,action==='next',video);
+        return await navigate(action,root,video);
+      }
       finally{navigating=false}
     }
     if(!['like','save','clearSocial'].includes(action)||root===document)return '未找到活动视频区域';
@@ -398,8 +449,8 @@
       return '已发送，请核对页面';
     }finally{busy.delete(kind)}
   }
-  chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
-    if(sender.id!==chrome.runtime.id || msg.type!=='visionflow')return;
+  vfAPI.runtime.onMessage.addListener((msg,sender,reply)=>{
+    if(sender.id!==vfAPI.runtime.id || msg.type!=='visionflow')return;
     if(msg.action==='quick'){quickStatus(msg);reply('ok');return}
     run(msg.action).catch(()=>'页面拒绝操作').then(status=>{
       reply(status);

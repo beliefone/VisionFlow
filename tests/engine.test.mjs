@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Fusion,neutralProfile,indexTip} from '../extension/engine.mjs';
+import {Fusion,commands,indexTip} from '../extension/engine.mjs';
 function run(fn,enabled,hold=850,duration=3000){
   const engine=new Fusion(),results=[];
   for(let t=0;t<=duration;t+=50){
@@ -11,35 +11,24 @@ function run(fn,enabled,hold=850,duration=3000){
 }
 const smile={mouthSmileLeft:.91,mouthSmileRight:.93};
 const hand=(label,x=.5,score=.85)=>({label,x,score});
-for(const [f,action] of [
-  [smile,'like'],[{mouthFrownLeft:.51,mouthFrownRight:.55},'next'],
-])test('表情独立触发 '+action,()=>assert.deepEqual(run(()=>({face:f})),[action]));
-for(const [name,face] of [
-  ['张嘴',{jawOpen:1}],['挑眉',{browInnerUp:1}],['眨眼',{eyeBlinkLeft:1,eyeBlinkRight:0}]
-])test(name+'不再触发指令，也不影响校准和微笑',()=>{
-  assert.deepEqual(run(()=>({face}),undefined,450,5000),[]);
-  assert.deepEqual(neutralProfile([{},face]),neutralProfile([{},{}]));
-  assert.deepEqual(run(()=>({face:{...face,...smile}})),['like']);
+test('旧设置、微笑、撇嘴、点头和摇头均不再产生指令',()=>{
+  assert.equal(commands.length,7);
+  assert.ok(commands.every(([mode])=>mode==='hand'));
+  for(const axis of ['pitch','yaw'])for(const face of [smile,{mouthFrownLeft:.9,mouthFrownRight:.9}]){
+    const e=new Fusion();
+    for(let t=0;t<4000;t+=50){
+      const s=e.update({face,head:{pitch:0,yaw:0,[axis]:20*Math.sin(t*.009)}},t,
+        {face:true,head:true,hand:true},850,{autoPause:true,allowSocial:true});
+      assert.ok(!s.result && !s.rows.face && !s.rows.head && !s.denied.length);
+    }
+  }
 });
-test('持续嘟嘴不发指令、不干扰微笑或自然表情校准',()=>{
-  const pucker={mouthPucker:1};
-  assert.deepEqual(run(()=>({face:pucker}),undefined,450,6000),[]);
-  assert.deepEqual(run(()=>({face:{...pucker,...smile}})),['like']);
-  assert.deepEqual(neutralProfile([{},pucker]),neutralProfile([{},{}]));
-});
-test('长时间保持只触发一次',()=>assert.deepEqual(run(()=>({face:smile}),undefined,850,6000),['like']));
-test('短暂笑和双眼眨眼不触发',()=>assert.deepEqual(run(t=>({face:t<450?smile:{eyeBlinkRight:.95,eyeBlinkLeft:.94}})),[]));
-test('点头与摇头',()=>{
-  for(const [axis,a] of [['yaw','next'],['pitch','like']])
-    assert.deepEqual(run(t=>({head:{pitch:0,yaw:0,[axis]:t<1600?18*Math.sin(t*.008):0}})),[a]);
-});
+test('竖拇指保持时只点赞一次',()=>assert.deepEqual(run(()=>({hand:hand('Thumb_Up')}),undefined,850,6000),['like']));
 test('摆手不换片，静止手掌暂停',()=>{
   assert.deepEqual(run(t=>t>1550?{}:{hand:hand('Open_Palm',.5+.19*Math.sin(t*.009))}),[]);
   assert.deepEqual(run(()=>({hand:hand('Open_Palm')})),['pause']);
 });
-test('同向多通道合并',()=>assert.deepEqual(run(()=>({face:smile,hand:hand('Thumb_Up')})),['like']));
-test('冲突拒绝',()=>assert.deepEqual(run(()=>({face:smile,hand:hand('Closed_Fist')})),['conflict']));
-test('通道关闭',()=>assert.deepEqual(run(()=>({face:smile,hand:hand('Closed_Fist')}),{hand:true}),['play']));
+test('面部动作不干扰握拳播放',()=>assert.deepEqual(run(()=>({face:smile,hand:hand('Closed_Fist')})),['play']));
 test('低分和单次点头不触发',()=>assert.deepEqual(run(t=>({hand:hand('Thumb_Up',.5,.45),head:{pitch:t<800?15*Math.sin(t*.008):0,yaw:0}})),[]));
 test('手势保持后必须先释放',()=>assert.deepEqual(run(t=>t>1400&&t<3300?{}:{hand:hand('Victory')},undefined,850,5000),['save','save']));
 test('食指和中指分开比 V 可补足分类漏检，并指和短暂经过不收藏',()=>{
@@ -68,7 +57,7 @@ test('拇指朝下一次取消两项，短暂出现、低分和关闭手势不�
   assert.deepEqual(run(t=>t<800?down:{}),[]);
   assert.deepEqual(run(()=>({hand:hand('Thumb_Down',.5,.5)})),[]);
   assert.deepEqual(run(()=>down,{hand:false}),[]);
-  assert.deepEqual(run(()=>({...down,face:smile})),['conflict']);
+  assert.deepEqual(run(()=>({...down,face:smile})),['clearSocial']);
 });
 test('未开启点赞收藏时拇指朝下只提示一次',()=>{
   const e=new Fusion(),denied=[];
@@ -80,7 +69,7 @@ test('未开启点赞收藏时拇指朝下只提示一次',()=>{
 });
 test('长时间断帧不沿用之前决策',()=>{
   const e=new Fusion();
-  for(const t of [0,250,500,750,900,1500,1600])assert.ok(!e.update({face:smile},t).result);
+  for(const t of [0,250,500,750,900,1500,1600])assert.ok(!e.update({hand:hand('Thumb_Up')},t).result);
 });
 
 const palm=(y,x=.5)=>({...hand('Open_Palm',x),y});
@@ -128,19 +117,6 @@ test('未授权点赞不阻塞正常播放，也不占用冷却',()=>{
   }
   assert.deepEqual(out,['play']);
 });
-test('校准只提升偏高的表情基线，强动作仍能识别',()=>{
-  const normal={mouthSmileLeft:.69,mouthSmileRight:.71};
-  const baseline=neutralProfile(Array(50).fill(normal));
-  const e=new Fusion(),out=[];
-  for(let t=0;t<=3800;t+=50){
-    const state=e.update({face:t<2000?normal:smile},t,undefined,850,{baseline});
-    if(state.result)out.push([state.result.action,t]);
-  }
-  assert.deepEqual(out,[['like',2950]]);
-  assert.equal(neutralProfile([{},smile,{},smile]),null);
-  assert.equal(neutralProfile([]),null);
-});
-
 // Use raw camera coordinates. The camera preview flips the x axis for the user.
 function finger(dx,dy=0){
   const points=Array.from({length:21},()=>({x:.5,y:.6}));
@@ -149,13 +125,13 @@ function finger(dx,dy=0){
   points[8]={x:.5+dx,y:.6+dy};
   return {...indexTip(points,'None',.9),label:'None',score:.9,x:.5,y:.6};
 }
-test('左右指向按用户左右换片，默认 150 毫秒，保持只触发一次',()=>{
+test('左右指向按用户左右换片，默认 120 毫秒，保持只触发一次',()=>{
   for(const [dx,action] of [[-.19,'next'],[.19,'prev']]){
     const h=finger(dx,.025);
     assert.deepEqual(run(()=>({hand:h}),undefined,850,5000),[action]);
     const e=new Fusion();
-    for(let t=0;t<150;t+=10)assert.ok(!e.update({hand:h},t).result);
-    assert.equal(e.update({hand:h},150).result.action,action);
+    for(let t=0;t<120;t+=10)assert.ok(!e.update({hand:h},t).result);
+    assert.equal(e.update({hand:h},120).result.action,action);
     assert.deepEqual(run(t=>t<150?{hand:h}:{}),[]);
     assert.deepEqual(run(()=>({hand:h}),{hand:false}),[]);
   }
@@ -190,7 +166,7 @@ test('中途转向或收回食指不累计保持时间',()=>{
   assert.deepEqual(run(t=>t>=350?{}:{hand:t===150?finger(0,-.2):finger(.18)}),[]);
 });
 test('指向独立触发无额外等待，保持时间按档位调整',()=>{
-  for(const [fingerLevel,minMs] of [['standard',250],['sensitive',150],['light',100]]){
+  for(const [fingerLevel,minMs] of [['standard',250],['sensitive',120],['light',100]]){
     const e=new Fusion();
     for(let t=0;t<=minMs;t+=10){
       const state=e.update({hand:finger(-.12,.18)},t,undefined,850,{fingerLevel});
@@ -248,15 +224,6 @@ test('静态分类不确定时用关节判断食指伸直，排除 V 和握拳',
   points[8].y=.61;
   assert.ok(!indexTip(points,'Closed_Fist',.9).pointing);
 });
-test('连接时一直举掌和挑眉也能接受新微笑',()=>{
-  const e=new Fusion();e.arm();const out=[];
-  for(let t=0;t<=3500;t+=50){
-    const score=t===950?.5:.59;
-    const state=e.update({hand:palm(.5),face:t<700?{browInnerUp:.81}:{mouthSmileLeft:score,mouthSmileRight:score}},t);
-    if(state.result)out.push(state.result.action);
-  }
-  assert.deepEqual(out,['like']);
-});
 test('持续嘟嘴不会阻止新的食指指令',()=>{
   const e=new Fusion();e.arm();const out=[];
   for(let t=0;t<=2700;t+=50){
@@ -268,51 +235,10 @@ test('持续嘟嘴不会阻止新的食指指令',()=>{
 test('点赞未授权时返回一次提示，无执行指令',()=>{
   const e=new Fusion(),denied=[];
   for(let t=0;t<=2600;t+=50){
-    const state=e.update({face:smile},t,undefined,850,{allowSocial:false});
+    const state=e.update({hand:hand('Thumb_Up')},t,undefined,850,{allowSocial:false});
     assert.ok(!state.result);denied.push(...state.denied);
   }
   assert.deepEqual(denied.map(d=>d.action),['like']);
-});
-
-function replayLikes(fn,options={}){
-  const engine=new Fusion(),out=[];
-  for(let t=0;t<=3500;t+=50){
-    const {result}=engine.update(fn(t),t,undefined,850,options);
-    if(result)out.push([result.action,t]);
-  }
-  return out;
-}
-const smiling=score=>({face:{mouthSmileLeft:score,mouthSmileRight:score}});
-const nodding=(amplitude,period=900)=>t=>({head:{
-  pitch:12+(t<period*2?amplitude*(1-Math.cos(t*2*Math.PI/period))/2:0),yaw:2
-}});
-test('灵敏档识别浅笑，标准档保留原门槛和时长',()=>{
-  assert.deepEqual(replayLikes(()=>smiling(.38)),[['like',950]]);
-  assert.deepEqual(replayLikes(()=>smiling(.38),{smileLevel:'standard'}),[]);
-  assert.deepEqual(replayLikes(()=>smiling(.6),{smileLevel:'standard'}),[['like',1250]]);
-  assert.deepEqual(replayLikes(()=>smiling(.28),{smileLevel:'light'}),[['like',900]]);
-});
-test('短暂笑和持续低分不触发点赞',()=>{
-  assert.deepEqual(replayLikes(t=>smiling(t<500?.5:.1)),[]);
-  assert.deepEqual(replayLikes(()=>smiling(.31)),[]);
-});
-test('轻点两次可识别，单次点头、缓慢低头和微抖不触发',()=>{
-  assert.deepEqual(replayLikes(nodding(7,1000)).map(r=>r[0]),['like']);
-  assert.deepEqual(replayLikes(nodding(7,1000),{nodLevel:'standard'}),[]);
-  assert.deepEqual(replayLikes(t=>t<900?nodding(8)(t):{head:{pitch:12,yaw:2}}),[]);
-  assert.deepEqual(replayLikes(t=>({head:{pitch:t*.009,yaw:1}})),[]);
-  assert.deepEqual(replayLikes(nodding(3,400),{nodLevel:'light'}),[]);
-});
-test('点头灵敏度独立，短暂漏帧不丢失前一次点头',()=>{
-  assert.deepEqual(replayLikes(nodding(5),{smileLevel:'light'}),[]);
-  assert.deepEqual(replayLikes(t=>t===900?{}:nodding(5)(t),{nodLevel:'light'}).map(r=>r[0]),['like']);
-});
-test('摇头伴有少量俯仰仍然切换，避免触发点赞',()=>{
-  assert.deepEqual(replayLikes(t=>({head:{pitch:4*Math.sin(t*.009),yaw:19*Math.sin(t*.009)}}))
-    .map(r=>r[0]),['next']);
-});
-test('浅笑与同时握拳仍能识别冲突',()=>{
-  assert.deepEqual(replayLikes(()=>({...smiling(.4),hand:hand('Closed_Fist')})).map(r=>r[0]),['conflict']);
 });
 
 const watching={head:{pitch:3,yaw:5},face:{}};

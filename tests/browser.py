@@ -20,32 +20,23 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     page.on('console',lambda e:print(e.text[:350]) if e.type=='error' and 'TensorFlow Lite' not in e.text else None)
     page.set_viewport_size({'width':470,'height':820})
     page.goto(sw.url.rsplit('/',1)[0]+'/index.html')
-    page.wait_for_selector('#face')
+    page.wait_for_selector('#hand')
     page.screenshot(path=cache/'panel.png',full_page=True)
-    assert page.locator('#likeParams').inner_text()=='550 ms / 6°'
-    assert page.locator('#fingerParams').inner_text()=='左右指向 · 保持 150 ms'
+    assert page.locator('#face,#head,#smileLevel,#nodLevel,#calibrate,[data-use]').count()==0
+    assert '120 ms' in page.locator('#fingerParams').inner_text()
     page.select_option('#fingerLevel','light')
-    page.select_option('#smileLevel','light')
-    assert page.locator('#likeParams').inner_text()=='500 ms / 6°'
-    page.select_option('#nodLevel','standard')
-    assert page.locator('#likeParams').inner_text()=='500 ms / 10°'
+    page.evaluate("localStorage.setItem('vf-settings',JSON.stringify({enabled:{face:true,head:true,hand:false}}))")
     page.reload()
-    page.wait_for_selector('#likeParams:text("500 ms / 10°")')
-    assert page.locator('#fingerParams').inner_text()=='左右指向 · 保持 100 ms'
+    page.wait_for_selector('#fingerParams:text("100 ms")')
     page.select_option('#fingerLevel','sensitive')
-    page.select_option('#smileLevel','sensitive')
-    page.select_option('#nodLevel','sensitive')
-    page.click('[data-use="head hand"]')
-    assert page.locator('#face').get_attribute('aria-pressed')=='false'
-    page.click('[data-use="face head hand"]')
     page.click('#demo')
     page.wait_for_selector('.event',timeout=15000)
     print(page.locator('#events').inner_text())
     with page.expect_download() as csv:
         page.click('#export')
-    assert '持续微笑' in csv.value.path().read_text(encoding='utf-8')
+    assert '食指向右' in csv.value.path().read_text(encoding='utf-8')
     page.click('#camera')
-    for photo,name in [('portrait.jpg','持续微笑'),('thumb_up.jpg','竖起拇指')]:
+    for photo,name in [('portrait.jpg','未发现静态指令'),('thumb_up.jpg','竖起拇指')]:
         page.set_input_files('#upload',root/'samples'/photo)
         page.wait_for_selector(f'#decision:text("{name}")',timeout=15000)
         page.click('#camera')
@@ -54,13 +45,15 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
         const m=await loadModels(), out=[];
         for(const src of images){
            const img=new Image();img.src=src;await img.decode();
-           const r=m.detect(img,performance.now(),{face:true,head:true,hand:true});
-           out.push([r.mesh?.length,r.points?.length,r.hand,r.head,r.face?.mouthSmileLeft]);
+           const hands=m.detect(img,performance.now(),{hand:true});
+           if(hands.head || hands.face)throw Error('Attention ran in hand-only mode');
+           const r=m.detect(img,performance.now(),{attention:true,hand:true});
+           out.push([!!r.head,r.points?.length,r.hand,r.head,r.face?.mouthSmileLeft]);
         }
         m.close();return out;
     }""",[image('portrait.jpg'),image('thumb_up.jpg')])
     print('INFERENCE',result,flush=True)
-    assert result[0][0]==478 and result[1][1]==21 and result[1][2]['label']=='Thumb_Up'
+    assert result[0][0] and result[0][4] is None and result[1][1]==21 and result[1][2]['label']=='Thumb_Up'
     assert result[1][2]['depth'] and not result[1][2]['pointing']
     down=page.evaluate("""async src=>{
       const {loadModels}=await import('./vision.mjs');
@@ -86,7 +79,7 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
        rec.stop();await done;stream.getTracks().forEach(t=>t.stop());
        const f=new FileReader();const read=new Promise(res=>f.onload=()=>res(f.result));
        f.readAsDataURL(new Blob(chunks));return await read;
-    }""",image('portrait.jpg'))
+    }""",image('thumb_up.jpg'))
     page.set_input_files('#upload',dict(name='fixture.webm',mimeType='video/webm',buffer=base64.b64decode(clip.split(',')[1])))
     page.wait_for_selector('#hint:text("视频识别已结束")',timeout=9000)
     assert page.locator('.event').count()==2
@@ -94,9 +87,6 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     page.wait_for_selector('#screenLabel:text("本地识别")',timeout=10000)
     page.wait_for_timeout(1100)
     print('camera',page.locator('#fps').inner_text(),page.locator('#hint').inner_text())
-    page.click('#calibrate')
-    assert page.locator('#connect').is_disabled()
-    page.click('#calibrate')
     assert page.locator('#connect').is_enabled()
     b.route('https://www.douyin.com/**',lambda route:route.fulfill(content_type='text/html; charset=utf-8',body="""
         <div data-e2e="feed-active-video" data-aweme-id="103"><video></video>
@@ -107,6 +97,9 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
         <div id="editor" contenteditable>评论</div>
         <script>window.likes=0;window.saves=0;window.next=0;window.prev=0;</script>"""))
     feed=b.new_page()
+    # This fixture uses the Mac wheel fallback. Windows has its own test.
+    cdp=b.new_cdp_session(feed)
+    cdp.send('Emulation.setUserAgentOverride',{'platform':'MacIntel','userAgent':feed.evaluate('navigator.userAgent')})
     feed.goto('https://www.douyin.com/')
     page.click('#connect')
     page.wait_for_selector('#confirm[open]',timeout=3000)
@@ -114,12 +107,9 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     page.wait_for_selector('#mode:text("已连接抖音")',timeout=3000)
     page.wait_for_selector('#decision:text("可以操作")',timeout=6000)
     assert page.locator('#permissions').inner_text()=='点赞收藏未开启'
-    page.select_option('#nodLevel','light')
+    page.select_option('#fingerLevel','light')
     assert page.locator('#mode').inner_text()=='控制已暂停'
-    page.select_option('#nodLevel','sensitive')
-    page.click('[data-use="hand"]')
-    assert page.locator('#mode').inner_text()=='控制已暂停'
-    assert not page.locator('#calibrate').is_visible()
+    page.select_option('#fingerLevel','sensitive')
     page.click('#lock')
     page.wait_for_selector('#decision:text("可以操作")',timeout=6000)
     page.click('#lock')
@@ -147,7 +137,6 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     page.wait_for_selector('.event:has-text("手动测试")',timeout=3000)
     feed.wait_for_function('window.prev===2')
     feed.wait_for_function("document.querySelector('video').parentElement.dataset.awemeId==='101'")
-    page.click('[data-use="face head hand"]')
     page.click('#permissions')
     page.check('#social')
     page.click('#confirm .primary')
@@ -175,7 +164,7 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
       const begin=performance.now();
       Fusion.prototype.update=function(frame,t,...rest){
         const elapsed=t-begin;
-        const signal=elapsed<1600?{face:{mouthSmileLeft:.38,mouthSmileRight:.40}}:
+        const signal=elapsed<1600?{hand:{label:'Thumb_Up',score:.97,x:.5}}:
           elapsed<3200?{}:{hand:right};
         let followUp;
         if(window.pointStart){
@@ -192,7 +181,7 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
           }
           followUp={hand:{x:pts[9].x,y:.6,...indexTip(pts,'None',.9)}};
         }
-        return original.call(this,window.replayHandFrame||followUp||signal,t,...rest);
+        return original.call(this,{head:{pitch:0,yaw:0},...(window.replayHandFrame||followUp||signal)},t,...rest);
       };
     }'''
     page.evaluate(awaitable)
@@ -200,7 +189,7 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     feed.wait_for_function('window.next===2',timeout=6000)
     page.wait_for_selector('.event:has-text("食指向右"):has-text("已切换")',timeout=3000)
     assert '食指向右' in page.locator('#events').inner_text()
-    assert '持续微笑' in page.locator('#events').inner_text()
+    assert '竖起拇指' in page.locator('#events').inner_text()
     assert feed.locator('video').evaluate('v=>v.parentElement.dataset.awemeId')=='102'
     page.evaluate('window.pointStart=performance.now()')
     page.wait_for_timeout(1100)
@@ -244,7 +233,7 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     page.click('#camera')
     assert not page.locator('#lock').is_visible()
     page.goto((root/'VisionFlow.html').as_uri())
-    page.wait_for_selector('#face')
+    page.wait_for_selector('#hand')
     assert page.locator('#connect').inner_text()=='连接说明'
     page.select_option('#backend','CPU')
     page.set_input_files('#upload',root/'samples'/'thumb_up.jpg')

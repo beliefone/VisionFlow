@@ -1,10 +1,11 @@
+importScripts('sites.js');
 // Session storage survives worker suspension but not a browser restart.
 const current=async()=> (await chrome.storage.session.get('camera')).camera;
 const message=(tabId,data)=>chrome.tabs.sendMessage(tabId,{type:'visionflow',...data});
 const camera=(run,op,extra={})=>chrome.runtime.sendMessage({channel:'vf-camera',op,session:run.id,...extra});
 const ui=(run,status,deniedAction)=>message(run.tabId,{action:'quick',status,social:run.social,deniedAction});
 const cameraURL=chrome.runtime.getURL('offscreen.html');
-const hasCamera=async()=> (await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT'],documentUrls:[cameraURL]})).length>0;
+const hasCamera=async()=> !!chrome.offscreen?.createDocument && (await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT'],documentUrls:[cameraURL]})).length>0;
 async function badge(text,title){
   await chrome.action.setBadgeBackgroundColor({color:text==='!'?'#b24034':'#10705d'});
   await chrome.action.setBadgeText({text});
@@ -20,7 +21,7 @@ async function stopQuick(run,reason=''){
 async function openPanel(query=''){
   const url=chrome.runtime.getURL('index.html');
   // Only reuse a controller popup. A regular tab would hide the feed and end the session.
-  const panels=await chrome.runtime.getContexts({contextTypes:['TAB']});
+  const panels=chrome.runtime.getContexts?await chrome.runtime.getContexts({contextTypes:['TAB']}):[];
   for(const panel of panels){
     if(panel.documentUrl?.split('?')[0]!==url)continue;
     const win=await chrome.windows.get(panel.windowId).catch(()=>null);
@@ -41,10 +42,10 @@ chrome.contextMenus.onClicked.addListener(info=>{
   if(info.menuItemId==='vf-panel')serial(()=>openPanel());
 });
 async function startQuick(tab,retry){
-  const run={id:crypto.randomUUID(),tabId:tab.id,windowId:tab.windowId,social:false};
+  const run={id:crypto.randomUUID(),tabId:tab.id,windowId:tab.windowId,site:vfSite(tab.url),social:false};
   const probe=await message(tab.id,{action:'probe'}).catch(()=>null);
   if(probe!=='已连接'){
-    const why=probe||'请先刷新抖音推荐页，再点视动图标';
+    const why=probe||'请先刷新视频页，再点视动图标';
     await badge('!',why);
     if(probe)await ui(run,why);
     else await openPanel('?hint='+encodeURIComponent(why));
@@ -60,7 +61,7 @@ async function startQuick(tab,retry){
       justification:'用户点击视动后在本机识别摄像头动作，无需保持控制台可见'
     });
     const result=await Promise.race([
-      camera(run,'start',{deviceId:retry?.deviceId}),
+      camera(run,'start',{site:run.site,deviceId:retry?.deviceId}),
       new Promise(resolve=>setTimeout(()=>resolve({error:'TimeoutError',cameraError:true,detail:'摄像头或模型启动超时'}),15000))
     ]);
     if(!result?.ok){
@@ -88,12 +89,12 @@ async function startQuick(tab,retry){
 async function toggleQuick(tab){
   const run=await current();
   if(run)return stopQuick(run);
-  if(!tab.url?.startsWith('https://www.douyin.com/'))return openPanel();
+  if(!vfSite(tab.url) || !chrome.offscreen?.createDocument || !chrome.runtime.getContexts)return openPanel();
   return startQuick(tab);
 }
 let queue=Promise.resolve();
 function serial(fn){
-  queue=queue.then(fn).catch(e=>{console.error(e);return badge('!','操作失败，请刷新抖音再试')});
+  queue=queue.then(fn).catch(e=>{console.error(e);return badge('!','操作失败，请刷新视频页再试')});
   return queue;
 }
 chrome.action.onClicked.addListener(tab=>serial(()=>toggleQuick(tab)));
@@ -102,9 +103,9 @@ chrome.tabs.onRemoved.addListener(id=>serial(async()=>{
   if(run?.tabId===id)await stopQuick(run);
 }));
 chrome.tabs.onUpdated.addListener((id,change)=>{
-  if(change.status==='loading')serial(async()=>{
+  if(change.status==='loading' || change.url)serial(async()=>{
     const run=await current();
-    if(run?.tabId===id)await stopQuick(run);
+    if(run?.tabId===id && (change.status==='loading'||vfSite(change.url)?.name!==run.site?.name))await stopQuick(run);
   });
 });
 // A tab dragged to another display can activate a replacement tab in the
@@ -131,7 +132,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
       if(!run || run.id!==m.session)return;
       if(m.op==='failure')return serial(()=>stopQuick(run,m.reason));
       if(m.op==='handCue')return message(run.tabId,{action:'quick',status:'hand',cue:m.cue});
-      if(m.op==='denied')return ui(run,'denied',m.action);
+      if(m.op==='denied')return run.site?.social?ui(run,'denied',m.action):true;
       if(m.op!=='action'||!['like','save','clearSocial','next','prev','play','pause'].includes(m.action))return;
       const tab=await chrome.tabs.get(run.tabId);
       const latest=await current();
@@ -148,15 +149,15 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
     if(sender.url?.startsWith(base+'permit.html?') && m.op==='granted'){
       if(run)return {error:'已有识别会话，请先停止。'};
       const tab=await chrome.tabs.get(Number(new URL(sender.url).searchParams.get('tab'))).catch(()=>null);
-      if(tab?.active && tab.url?.startsWith('https://www.douyin.com/'))return startQuick(tab,{deviceId:m.deviceId});
-      return {error:'请先让原来的抖音推荐页在其窗口中保持选中。'};
+      if(tab?.active && vfSite(tab.url))return startQuick(tab,{deviceId:m.deviceId});
+      return {error:'请先让原来的视频页在其窗口中保持选中。'};
     }else if(sender.url?.startsWith(base+'index.html') && m.op==='studio'){
       if(run)await stopQuick(run);
     }else if(run && sender.frameId===0 && (sender.tab?.id===run.tabId ||
       (sender.url?.split('?')[0]===base+'index.html' && m.session===run.id))){
       if(m.op==='panel')await openPanel();
       if(m.op==='stop')await stopQuick(run);
-      if(m.op==='social'){
+      if(m.op==='social' && run.site?.social){
         run.social=!run.social;
         await camera(run,'social',{allow:run.social});
         await chrome.storage.session.set({camera:run});

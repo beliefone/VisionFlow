@@ -1,58 +1,13 @@
 // All times are in ms. Model coefficients are signals, not calibrated intent probabilities.
 export const actions = {like:'点赞', next:'下一条', pause:'暂停', play:'播放', save:'收藏', clearSocial:'取消点赞和收藏', prev:'上一条'};
 export const isSocial=action=>['like','save','clearSocial'].includes(action);
-export const modes = {face:'表情', head:'头部', hand:'手势'};
 export const commands = [
-  ['face','持续微笑','like'],['face','嘴角下撇','next'],
-  ['head','连续点头','like'],['head','连续摇头','next'],
   ['hand','食指向右','next'],['hand','食指向左','prev'],
   ['hand','竖起拇指','like'],['hand','举起手掌','pause'],
   ['hand','握拳','play'],['hand','比 V','save'],['hand','拇指朝下','clearSocial']
 ];
 const index = new Map(commands.map(([mode,name,action])=>[name,{mode,name,action}]));
 const mean = (a=0,b=0)=>(a+b)/2;
-const smileLevels={
-  standard:{min:.55,rise:.18,reduce:0},
-  sensitive:{min:.35,rise:.12,reduce:300},
-  light:{min:.25,rise:.10,reduce:350}
-};
-const nodLevels={
-  standard:{angle:10,window:1700},
-  sensitive:{angle:6,window:2100},
-  light:{angle:4,window:2200}
-};
-export function likeSettings(holdMs=850,{smileLevel,nodLevel,baseline}={}){
-  const smile=smileLevels[smileLevel]||smileLevels.sensitive;
-  return {
-    threshold:Math.max(smile.min,(baseline?.['持续微笑']||0)+smile.rise),
-    smileMs:Math.max(450,holdMs-smile.reduce),
-    nod:nodLevels[nodLevel]||nodLevels.sensitive
-  };
-}
-function expression(f,baseline={},smiling=false,threshold) {
-  const signals = [
-    ['持续微笑',mean(f.mouthSmileLeft,f.mouthSmileRight),threshold],
-    ['嘴角下撇',mean(f.mouthFrownLeft,f.mouthFrownRight),.4]
-  ];
-  return signals.filter(([name,score,min])=>{
-    if(name==='持续微笑')return score>=min-(smiling?Math.min(.08,min*.16):0);
-    return score>=Math.max(min,(baseline[name]||0)+.18);
-  }).sort((a,b)=>b[1]-a[1])[0];
-}
-// A relative threshold suppresses expressions already present in a neutral pose.
-export function neutralProfile(samples){
-  const profile={};
-  for(const [name,key] of [['持续微笑','mouthSmile'],['嘴角下撇','mouthFrown']]){
-    const values=samples.map(f=>mean(f[key+'Left'],f[key+'Right'])).sort((a,b)=>a-b);
-    if(!values.length || values[Math.floor(values.length*.9)]-values[Math.floor(values.length*.1)]>.22)
-      return null;
-    const median=values[Math.floor(values.length/2)];
-    if(median>.75)return null;
-    profile[name]=median;
-  }
-  return profile;
-}
-
 // Camera frames are unmirrored. A decreasing x points to the user's right.
 export function indexTip(points,label,score,world){
   // Measure finger curl in 3D so a side view doesn't shorten the finger.
@@ -86,24 +41,13 @@ export function indexTip(points,label,score,world){
   const fingers=[first,middle,ring,pinky].filter(Boolean).length;
   return {tipX:points[8].x,tipY:points[8].y,pointing,direction,open,fingers,victory,depth:!!depth};
 }
-const pointDurations={standard:250,sensitive:150,light:100};
+const pointDurations={standard:250,sensitive:120,light:100};
 export function fingerSettings(holdMs=850,level){
   const duration=pointDurations[level]||pointDurations.sensitive;
   return {pointMs:Math.max(100,Math.round(holdMs*duration/850))};
 }
 const isDirection=name=>name==='食指向右'||name==='食指向左';
 const hands = {Thumb_Up:'竖起拇指',Thumb_Down:'拇指朝下',Open_Palm:'举起手掌',Closed_Fist:'握拳',Victory:'比 V'};
-function turns(data,key,limit) {
-  // Count alternating excursions, ignoring small reversals.
-  let anchor=data[0]?.[key], dir=0, count=0;
-  for(const item of data) {
-    const x=item[key], dx=x-anchor;
-    if(Math.abs(dx)>=limit && Math.sign(dx)!==dir) {
-      dir=Math.sign(dx); count++; anchor=x;
-    } else if(dir*dx>0) anchor=x;
-  }
-  return count;
-}
 // Head pose and paired eye coefficients are a proxy, not screen gaze coordinates.
 function lookingAway(frame){
   const head=frame.head,f=frame.face;
@@ -118,39 +62,13 @@ function lookingAway(frame){
 export class Fusion {
   constructor(){this.reset()}
   reset(){
-    this.tracks={head:[],hand:[]}; this.latches={}; this.pending=[];
+    this.tracks={hand:[]}; this.latches={}; this.pending=[];
     this.awaySince=null;this.autoPaused=false;this.relaxedSince=null;this.releaseDirection=false;
-    this.until=0; this.cooldown=1400; this.last=-1; this.blocked={}; this.arming=false; this.armStart=null; this.initial=new Map(); this.lastFinger=-Infinity;
+    this.until=0; this.cooldown=1400; this.last=-1; this.arming=false; this.armStart=null; this.initial=new Map(); this.lastFinger=-Infinity;
   }
   arm(){
     this.reset();
     this.arming=true;
-  }
-  headMotion(sample,t,nodConfig) {
-    const a=this.tracks.head;
-    if(!sample){
-      if(nodConfig.angle<10 && t-a.at(-1)?.t<=120)return;
-      this.tracks.head=[];
-      return;
-    }
-    if(t<this.blocked.head)return;
-    a.push({...sample,t});
-    while(t-a[0].t>nodConfig.window)a.shift();
-    if(t-a[0].t<350)return;
-    let name;
-    const recent=nodConfig.window===1700?a:a.filter(p=>t-p.t<=1700);
-    const shake=turns(recent,'yaw',14)>=4;
-    const nod=turns(a,'pitch',nodConfig.angle)>=4;
-    // Keep a side-to-side shake from becoming a like due to incidental pitch.
-    if(shake){
-      if(turns(recent,'pitch',10)<4)name='连续摇头';
-    }else if(nod && (nodConfig.angle===10 || turns(recent,'yaw',14)<2)){
-      name='连续点头';
-    }
-    if(name){
-      this.blocked.head=t+1450;this.tracks.head=[];
-      return name;
-    }
   }
   hold(mode,signal,t,ms,emit){
     const name=signal?.[0], old=this.latches[mode];
@@ -171,9 +89,8 @@ export class Fusion {
     }
     return {name,progress:Math.max(0,Math.min(1,(t-latch.start)/ms)),value:signal[1]};
   }
-  update(frame,t,enabled={face:true,head:true,hand:true},holdMs=850,options={}){
-    const {baseline,allowSocial=true}=options;
-    const {threshold,smileMs,nod}=likeSettings(holdMs,options);
+  update(frame,t,enabled={hand:true},holdMs=850,options={}){
+    const {allowSocial=true}=options;
     const filter=name=>allowSocial || !isSocial(index.get(name)?.action);
     if(this.last>=0 && (t-this.last>450 || t<this.last)){
       if(this.arming)this.arm();else this.reset();
@@ -187,8 +104,8 @@ export class Fusion {
     if(options.autoPause && lookingAway(frame)){
       this.awaySince??=t;
       if(t-this.awaySince>=10000){
-        const result=this.autoPaused?undefined:{action:'pause',events:[{name:'离屏 10 秒',action:'pause',mode:'head',t}]};
-        this.autoPaused=true;this.pending=[];this.latches={};this.tracks={head:[],hand:[]};
+        const result=this.autoPaused?undefined:{action:'pause',events:[{name:'离屏 10 秒',action:'pause',mode:'attention',t}]};
+        this.autoPaused=true;this.pending=[];this.latches={};this.tracks={hand:[]};
         return {rows,denied,arming:false,pending:[],wait:0,result,away:true};
       }
     }else{
@@ -203,16 +120,6 @@ export class Fusion {
       if(!this.arming && t>=this.until && !this.pending.some(e=>e.name===name))
         this.pending.push({...index.get(name),t});
     };
-    if(enabled.face && frame.face){
-      const signal=expression(frame.face,baseline,this.latches.face?.name==='持续微笑',threshold);
-      rows.face=this.hold('face',signal,t,signal?.[0]==='持续微笑'?smileMs:holdMs,emit)||{name:'自然表情',
-        smile:mean(frame.face.mouthSmileLeft,frame.face.mouthSmileRight),
-        threshold};
-    }else this.hold('face',null,t);
-    const pose=enabled.head && frame.head;
-    const head=this.headMotion(this.arming?null:pose,t,nod);
-    if(head) emit(head);
-    if(pose) rows.head={name:head||'跟踪中',value:Math.round(pose.pitch)+'° / '+Math.round(pose.yaw)+'°'};
     const h=enabled.hand && frame.hand;
     const direction=h?.direction;
     const {pointMs}=fingerSettings(holdMs,options.fingerLevel);
@@ -246,7 +153,8 @@ export class Fusion {
     const classified=h && !h.pointing && h.label!=='Open_Palm' && h.score>=.65 && hands[h.label];
     const gesture=direction || (open?'举起手掌':h?.victory?'比 V':classified);
     const confidence=gesture && hands[h.label]===gesture?h.score:undefined;
-    const duration=direction?pointMs:open?Math.max(500,holdMs-200):holdMs;
+    const duration=direction?pointMs:open?Math.max(450,holdMs-300):
+      gesture==='握拳'?Math.max(450,holdMs-100):holdMs;
     const ready=gesture && !moving && !suppressPalm && !(direction && this.releaseDirection);
     if(isDirection(this.latches.hand?.name) && (!direction || moving))delete this.latches.hand;
     rows.hand=this.hold('hand',ready?[gesture,confidence]:null,t,duration,name=>{
@@ -263,7 +171,7 @@ export class Fusion {
       result={action:kinds.size===1?events[0].action:'conflict',events};
       this.cooldown=fingerOnly?600:1400;
       this.until=t+this.cooldown;
-      this.tracks={head:[],hand:[]};
+      this.tracks={hand:[]};
     }
     return {rows,result,denied,arming:this.arming,pending:this.pending,wait:Math.max(0,this.until-t),cooldown:this.cooldown};
   }

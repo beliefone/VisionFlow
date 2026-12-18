@@ -52,17 +52,15 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     assert sw.evaluate(status)['previewing']
     panel.set_viewport_size({'width':470,'height':820})
     panel.screenshot(path=ext.parent/'.cache'/'mirror.png',full_page=True)
-    panel.click('#hand')
-    page.wait_for_selector('[aria-description="手势未开启"]',timeout=3000)
-    panel.click('#hand')
-    page.wait_for_selector('[aria-description="手势未开启"]',state='detached',timeout=3000)
-    panel.select_option('#smileLevel','light')
+    assert panel.locator('#face,#head,#calibrate,#smileLevel,#nodLevel,[data-use]').count()==0
+    panel.uncheck('#autoPause')
     panel.select_option('#fingerLevel','light')
     panel.locator('#duration').fill('1050')
     for _ in range(25):
         if sw.evaluate(status)['hold']==1050:break
         time.sleep(.1)
     assert sw.evaluate(status)['hold']==1050
+    assert not sw.evaluate(status)['autoPause']
     assert sw.evaluate(status)['fingerLevel']=='light'
     panel.click('#quickSocial')
     panel.wait_for_selector('#quickSocial:text("关闭点赞收藏")',timeout=3500)

@@ -1,4 +1,4 @@
-import {actions, modes, commands, Fusion, neutralProfile, likeSettings, fingerSettings, isSocial} from './engine.mjs';
+import {actions, commands, Fusion, fingerSettings, isSocial} from './engine.mjs';
 import {loadModels} from './vision.mjs';
 import {openCamera,cameraPicker,cameraHelp} from './camera.mjs';
 const $=id=>document.getElementById(id), video=document.querySelector('video');
@@ -9,17 +9,16 @@ function showCamera(label=''){
   if($('cameraNote').textContent!==note)show('cameraNote',note);
 }
 const ctx=document.querySelector('canvas').getContext('2d'), W=848,H=526;
-const mesh=await (await fetch('mesh.json')).json();
-const engine=new Fusion(), enabled={face:true,head:true,hand:true}, logs=[];
-const icons={
- face:'M4 9V5h4 M16 5h4v4 M20 15v4h-4 M8 19H4v-4 M9 10v1 M15 10v1 M9 14q3 3 6 0',
- head:'M8 21v-3q-6-4-3-11 3-6 10-4 4 1 4 6l2 4h-3v4q0 2-5 1v3 M13 9h1',
- hand:'M6 14V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v8q-1 6-6 6-4 0-6-3l-4-6q0-3 4 1'
-};
+const engine=new Fusion(), enabled={hand:true}, logs=[];
+let site=null;
 let kind='', gen=0, url, stream, models, modelPromise, raf, vfc, target=null, canSocial=false;
 let mirror=null,previewChannel,heartbeat;
-let locked=false, baseline, calibration, revision=0, lastResult=-Infinity;
-const isExtension=!!globalThis.chrome?.runtime?.id;
+let locked=false, revision=0, lastResult=-Infinity;
+const isExtension=!!vfAPI?.runtime?.id;
+const panelOnly=isExtension && !vfAPI.runtime.getManifest().permissions.includes('offscreen');
+const actionName=action=>vfAction(site,action,actions[action]);
+const targetLabel=()=>site?.seek?'后退 / 快进 10 秒':canSocial?'允许点赞和收藏':'仅播放与切换';
+
 $('backend').onchange=()=>{
   modelPromise?.then(m=>m.close(),()=>{});
   modelPromise=models=null;
@@ -28,7 +27,7 @@ const labels={mirror:'后台摄像头',camera:'摄像头',file:'本地视频',de
 const setHint=s=>$('hint').textContent=s;
 const show=(id,value)=>$(id).textContent=value;
 if(!isExtension)show('connect','连接说明');
-const send=(id,action)=>chrome.tabs.sendMessage(id,{type:'visionflow',action});
+const send=(id,action)=>vfAPI.tabs.sendMessage(id,{type:'visionflow',action});
 const setDecision=(text,status='',symbol='·')=>{
   show('decision',text);show('status',status);show('mark',symbol);
 };
@@ -43,34 +42,33 @@ function suspend(value){
   document.body.classList.toggle('locked',locked);
   $('tryPrev').disabled=$('tryNext').disabled=locked;
   show('lock',locked?'恢复控制':'暂停控制');
-  show('mode',locked?'控制已暂停':'已连接抖音');
+  show('mode',locked?'控制已暂停':'已连接'+site.name);
   setDecision(locked?'控制已暂停':'请恢复自然姿态',locked?'仅预览':'准备中');
-  setHint(locked?'已暂停发送指令，调整完成后点击恢复控制。':'放下手，保持自然表情片刻即可开始控制。');
+  setHint(locked?'已暂停发送指令，调整完成后点击恢复控制。':'放下手片刻即可开始控制。');
 }
 $('lock').onclick=()=>suspend(!locked);
 function saveSettings(){
   if(!isExtension)return;
-  localStorage.setItem('vf-settings',JSON.stringify({enabled,hold:+$('duration').value,autoPause:$('autoPause').checked,backend:$('backend').value}));
+  localStorage.setItem('vf-settings',JSON.stringify({hold:+$('duration').value,autoPause:$('autoPause').checked,backend:$('backend').value}));
 }
 if(isExtension){
   if(/^Win/i.test(navigator.platform)||navigator.userAgentData?.platform==='Windows'){
     const method=$('winNext');
-    const prefs=await chrome.storage.local.get('winNext');
+    const prefs=await vfAPI.storage.local.get('winNext');
     method.value=prefs.winNext==='button'?'button':'key';
     method.onchange=async()=>{
-      await chrome.storage.local.set({winNext:method.value});
+      await vfAPI.storage.local.set({winNext:method.value});
       setHint('已保存，下次切换视频时生效。');
     };
     $('winOptions').hidden=false;
   }
   const prefs=JSON.parse(localStorage.getItem('vf-settings')||'{}');
   $('autoPause').checked=prefs.autoPause!==false;
-  if(prefs.enabled)Object.assign(enabled,prefs.enabled);
   if(prefs.hold){$('duration').value=prefs.hold;show('ms',prefs.hold+' ms')}
   if(prefs.backend)$('backend').value=prefs.backend;
   $('backend').addEventListener('change',saveSettings);
-  chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
-    if(sender.id!==chrome.runtime.id || sender.tab)return;
+  vfAPI.runtime.onMessage.addListener((msg,sender,reply)=>{
+    if(sender.id!==vfAPI.runtime.id || sender.tab)return;
     if(msg.type==='vf-release'){
       if(kind==='camera')stop('已切换到后台控制，可关闭此窗口。');
       reply(true);
@@ -85,10 +83,10 @@ function settingsChanged(){
   else {engine.reset();resetDecision()}
 }
 function detach(){
-  target=null;canSocial=false;engine.reset();locked=false;resetDecision();
+  target=null;site=null;canSocial=false;engine.reset();locked=false;resetDecision();
   $('checks').hidden=true;$('lock').hidden=true;document.body.classList.remove('locked');
   document.body.classList.remove('live');show('mode','模拟模式');
-  show('target','仅显示识别结果');show('connect',isExtension?'连接抖音':'连接说明');
+  show('target','仅显示识别结果');show('connect',isExtension?'连接视频页':'连接说明');
 }
 $('connect').onclick=async()=>{
   if(mirror){window.close();return}
@@ -96,25 +94,31 @@ $('connect').onclick=async()=>{
   if(!isExtension){setHint('用 Chrome 打开 chrome://extensions，开启开发者模式并加载解压后的 extension 文件夹。');return}
   if(kind!=='camera'||!stream){setHint('请先开启摄像头。演示和视频文件只能模拟。');return}
   const token=gen, rev=revision;
-  if(calibration)return;
   try {
-    const tabs=await chrome.tabs.query({url:'https://www.douyin.com/*',active:true});
-    if(tabs.length!==1){setHint('请只保留一个前台抖音推荐页，再点击连接');return}
+    const pinned=Number(new URLSearchParams(location.search).get('tab'));
+    const tabs=(await vfAPI.tabs.query({url:vfAPI.runtime.getManifest().host_permissions,active:true}))
+      .filter(tab=>vfSite(tab.url) && (!pinned || tab.id===pinned));
+    if(tabs.length!==1){setHint('请让目标视频页保持选中，只保留一个前台播放页。');return}
     const id=tabs[0].id;
     const status=await send(id,'probe');
     if(status!=='已连接'){setHint(status);return}
-    if(gen===token && rev===revision)confirmAccess(id);
-  }catch{setHint('请刷新抖音标签页后重试连接')}
+    if(gen===token && rev===revision)confirmAccess(id,vfSite(tabs[0].url));
+  }catch{setHint('请刷新视频标签页后重试连接')}
 };
-function confirmAccess(id){
+function confirmAccess(id,destination=site){
   const dialog=$('confirm'),rev=revision;
   if(dialog.open)return;
+  show('confirmTitle','连接'+destination.name);
+  $('socialOptions').hidden=!destination.social;
   $('social').checked=canSocial;dialog.returnValue='cancel';
   dialog.onclose=()=>{
     if(dialog.returnValue!=='ok'||rev!==revision)return;
-    target=id;canSocial=$('social').checked;
+    target=id;site=destination;canSocial=!!site.social && $('social').checked;
+    $('permissions').hidden=!site.social;
+    show('tryPrev',site.seek?'后退 10 秒':'试切上一条');
+    show('tryNext',site.seek?'快进 10 秒':'试切下一条');
     document.body.classList.add('live');
-    show('target',canSocial?'允许点赞和收藏':'仅播放与切换');show('connect','断开');
+    show('target',targetLabel());show('connect','断开');
     $('permissions').classList.toggle('allowed',canSocial);
     show('permissions',canSocial?'点赞收藏已开启':'点赞收藏未开启');
     $('checks').hidden=$('lock').hidden=false;suspend(false);
@@ -122,117 +126,49 @@ function confirmAccess(id){
   dialog.showModal();
 }
 $('permissions').onclick=()=>{
-  if(target===null||calibration)return;
+  if(target===null)return;
   suspend(true);
   confirmAccess(target);
 };
 for(const [id,action] of [['tryPrev','prev'],['tryNext','next']]){
   $(id).onclick=async()=>{
-    if(target===null||locked||calibration||kind!=='camera')return;
+    if(target===null||locked||kind!=='camera')return;
     const rev=revision;
     $('tryPrev').disabled=$('tryNext').disabled=true;
     engine.reset();engine.until=performance.now()+1400;
-    setDecision(actions[action],'手动测试中');
+    setDecision(actionName(action),'手动测试中');
     await resolve({action,events:[{name:'手动测试'}]});
     if(rev===revision)$('tryPrev').disabled=$('tryNext').disabled=false;
   };
 }
-for(const [key,name] of Object.entries(modes)){
-  const btn=document.createElement('button');btn.className='channel';btn.id=key;
-  btn.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[key]+'"/></svg>'+name+'<span>等待输入</span><i></i><em></em>';
-  btn.setAttribute('aria-pressed','true');
-  btn.onclick=()=>{
-    if(enabled[key] && Object.values(enabled).filter(Boolean).length===1){
-      setHint('至少保留一个识别通道，或点击停止识别。');return;
-    }
-    enabled[key]=!enabled[key];applyChannels();
-  };
-  $('channels').append(btn);
-}
-const presets=[...document.querySelectorAll('[data-use]')];
-function applyChannels(initial=false){
-  if(calibration)finishCalibration('已取消校准。');
-  for(const key in enabled)$(key).setAttribute('aria-pressed',enabled[key]);
-  const selected=Object.keys(enabled).filter(k=>enabled[k]).join(' ');
-  for(const btn of presets)btn.setAttribute('aria-pressed',btn.dataset.use===selected);
-  $('calibrate').hidden=!(stream||mirror)||!enabled.face;
-  if(!initial)settingsChanged();
-  displayRows({});
-  if(target===null && kind==='camera')setHint('通道已更新，当前仅预览识别结果。');
-}
-for(const btn of presets)btn.onclick=()=>{
-  for(const key in enabled)enabled[key]=btn.dataset.use.split(' ').includes(key);
-  applyChannels();
-};
-applyChannels(true);
-
-function finishCalibration(message){
-  previewChannel?.postMessage({op:'finish',baseline});
-  calibration=null;
-  $('permissions').disabled=false;$('connect').disabled=false;
-  $('lock').disabled=false;
-  $('calibrate').classList.toggle('done',!!baseline);
-  show('calibrate',baseline?'已校准 · 重置':'校准表情');
-  settingsChanged();
-  setHint(message+(target!==null?' 点击恢复控制后生效。':''));
-}
-$('calibrate').onclick=()=>{
-  if(calibration){finishCalibration('校准已取消。');return}
-  if(baseline){baseline=undefined;finishCalibration('已恢复默认表情阈值。');return}
-  settingsChanged();
-  previewChannel?.postMessage({op:'calibrate'});
-  calibration={start:performance.now(),samples:[]};
-  $('permissions').disabled=$('connect').disabled=$('lock').disabled=true;
-  show('calibrate','取消校准');
-  setHint('请正视镜头，放松面部并保持两秒。');
-};
-function collectNeutral(face,t){
-  const c=calibration;
-  if(t-c.start>9000){finishCalibration('校准超时，请检查光线和面部位置后重试。');return}
-  if(!face || t-c.last>350){c.samples=[];c.since=null}
-  if(!face){setDecision('请正视镜头','未检测到人脸');return}
-  c.since??=t;c.last=t;c.samples.push(face);
-  setDecision('保持自然表情',Math.max(0,(2000-t+c.since)/1000).toFixed(1)+' 秒');
-  if(t-c.since>=2000 && c.samples.length>=10){
-    baseline=neutralProfile(c.samples)||undefined;
-    finishCalibration(baseline?'已按自然表情调整阈值，本次摄像头会话有效。':'表情变化较大，请放松后重试。');
-  }
-}
 for(const [mode,name,action] of commands){
-  const row=document.createElement('div');row.innerHTML='<span>'+modes[mode]+' · '+name+'</span><b>'+actions[action]+'</b>';
+  const row=document.createElement('div');
+  const label=action==='next'?'下一条 / 快进':action==='prev'?'上一条 / 后退':actions[action];
+  row.innerHTML='<span>'+name+'</span><b>'+label+'</b>';
   $('mapping').append(row);
 }
 $('guide').onclick=()=>$('help').showModal();
-const gestureOptions=()=>({smileLevel:$('smileLevel').value,nodLevel:$('nodLevel').value,fingerLevel:$('fingerLevel').value});
+const gestureOptions=()=>({fingerLevel:$('fingerLevel').value});
 function showGestureSettings(){
-  const {smileMs,nod}=likeSettings(+$('duration').value,gestureOptions());
-  show('likeParams',smileMs+' ms / '+nod.angle+'°');
   const {pointMs}=fingerSettings(+$('duration').value,$('fingerLevel').value);
   show('fingerParams','左右指向 · 保持 '+pointMs+' ms');
 }
-for(const id of ['smileLevel','nodLevel','fingerLevel']){
-  const el=$(id);
-  try{
-    const saved=localStorage.getItem('vf-'+id);
-    if([...el.options].some(o=>o.value===saved))el.value=saved;
-  }catch{}
-  el.onchange=()=>{
-    try{localStorage.setItem('vf-'+id,el.value)}catch{}
-    showGestureSettings();settingsChanged();
-  };
-}
+const level=$('fingerLevel');
+try{
+  const saved=localStorage.getItem('vf-fingerLevel');
+  if([...level.options].some(o=>o.value===saved))level.value=saved;
+}catch{}
+level.onchange=()=>{
+  try{localStorage.setItem('vf-fingerLevel',level.value)}catch{}
+  showGestureSettings();settingsChanged();
+};
 showGestureSettings();
 $('duration').oninput=()=>{show('ms',$('duration').value+' ms');showGestureSettings();settingsChanged()};
 function displayRows(rows){
-  for(const key in enabled){
-    const r=rows[key],value=r?.value;
-    $(key).querySelector('span').textContent=!enabled[key]?'已关闭':r?
-      r.name+(value!==undefined?'  '+(typeof value==='number'?Math.round(value*100)+'%':value):''):kind?'未检测到':'等待输入';
-    if(enabled[key] && r?.release)$(key).querySelector('span').textContent=r.name+' · 请先放松';
-    if(enabled[key] && r?.smile!==undefined)$(key).querySelector('span').textContent=
-      '微笑 '+Math.round(r.smile*100)+'% / 门槛 '+Math.round(r.threshold*100)+'%';
-    $(key).querySelector('em').style.width=(r?.progress||0)*100+'%';
-  }
+  const r=rows.hand;
+  $('hand').querySelector('span').textContent=r?r.name+(r.release?' · 请先放松':
+    typeof r.value==='number'?'  '+Math.round(r.value*100)+'%':''):kind?'未检测到':'等待输入';
+  $('hand').querySelector('em').style.width=(r?.progress||0)*100+'%';
 }
 function log(){
   const list=$('events');list.replaceChildren();
@@ -246,28 +182,27 @@ function log(){
   $('export').disabled=false;
 }
 $('export').onclick=()=>{
-  const csv=[['本地时间','信号来源','动作','决策','结果','基础保持时间ms','开启通道','微笑保持时间ms','微笑门槛%','点头幅度°'],...logs]
+  const csv=[['本地时间','信号来源','动作','决策','结果','基础保持时间ms','食指保持时间ms'],...logs]
     .map(row=>row.join(',')).join('\r\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv'}));
   a.download='VisionFlow-'+Date.now()+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 };
 async function resolve({action,events},reported){
   const rev=revision;lastResult=performance.now();
-  const name=actions[action]||'指令冲突', symbols={like:'♡',next:'↓',prev:'↑',save:'☆',clearSocial:'↶',play:'▷',pause:'Ⅱ'};
+  const name=actionName(action)||'指令冲突', symbols={like:'♡',next:'↓',prev:'↑',save:'☆',clearSocial:'↶',play:'▷',pause:'Ⅱ'};
   const entry=[new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,-1),
     labels[kind],events.map(e=>e.name).join(' + '),name,'仅模拟',$('duration').value,
-    Object.keys(enabled).filter(k=>enabled[k]).map(k=>modes[k]).join('+')];
-  const cfg=likeSettings(+$('duration').value,{...gestureOptions(),baseline});
-  entry.push(cfg.smileMs,Math.round(cfg.threshold*100),cfg.nod.angle);
+    fingerSettings(+$('duration').value,level.value).pointMs];
   logs.push(entry);
   if(reported!==undefined)entry[4]=reported;
   else if(action==='conflict')entry[4]='未执行';
   else if(kind==='camera'&&target!==null){
-    if(isSocial(action)&&!canSocial)entry[4]='未授权，点“点赞收藏未开启”';
+    if(isSocial(action)&&!site?.social)entry[4]='仅抖音支持';
+    else if(isSocial(action)&&!canSocial)entry[4]='未授权，点“点赞收藏未开启”';
     else {
       const token=gen,id=target;entry[4]='发送中';log();
       try{entry[4]=await send(id,action)||'未收到反馈'}
-      catch{entry[4]='连接断开';if(id===target && rev===revision){detach();setHint('连接已断开，请刷新抖音推荐页后重连。')}}
+      catch{entry[4]='连接断开';if(id===target && rev===revision){detach();setHint('连接已断开，请刷新视频页后重连。')}}
       if(token!==gen || rev!==revision){log();return}
     }
   }
@@ -279,16 +214,15 @@ function renderDecision(state,t,waiting){
   const {result,pending,rows,wait,arming}=state;
   intent.style.removeProperty('--progress');
   if(arming){setDecision('准备中','请先放松');return}
-  if(waiting)setHint(!enabled.face?'表情已关闭，微笑不会点赞。切回全部通道后点恢复控制。':
-    canSocial?'微笑保持至进度条满可点赞。食指向右指下一条，向左指上一条。':'食指向右指下一条，向左指上一条。微笑点赞需单独开启。');
+  if(waiting)setHint(site?.seek?'食指向左后退 10 秒，向右快进 10 秒。':'食指向右指下一条，向左指上一条。');
   if(result){resolve(result);return}
   if(state.away){setDecision('离屏已满 10 秒','回来后请主动播放');return}
-  if(state.denied.length && !pending.length && !wait){
+  if(site?.social && state.denied.length && !pending.length && !wait){
     const denied=state.denied[0];
     resolve({action:denied.action,events:[denied]});
     return;
   }
-  if(pending.length){setDecision(actions[pending[0].action],'检查动作冲突…');return}
+  if(pending.length){setDecision(actionName(pending[0].action),'检查动作冲突…');return}
   if(wait>0){
     intent.style.setProperty('--progress',100*wait/state.cooldown+'%');
     return;
@@ -298,10 +232,10 @@ function renderDecision(state,t,waiting){
     .sort((a,b)=>b.progress-a.progress)[0];
   if(candidate){
     intent.style.setProperty('--progress',candidate.progress*100+'%');
-    setDecision(actions[byName.get(candidate.name)],candidate.name+' · 保持中');return;
+    setDecision(actionName(byName.get(candidate.name)),candidate.name+' · 保持中');return;
   }
-  if((mirror || target!==null) && !canSocial){
-    const blocked=[rows.hand,rows.face].find(r=>isSocial(byName.get(r?.name)));
+  if(site?.social && (mirror || target!==null) && !canSocial){
+    const blocked=isSocial(byName.get(rows.hand?.name)) && rows.hand;
     if(blocked){
       setDecision('已识别'+blocked.name,mirror?'点“开启点赞收藏”授权':'点“点赞收藏未开启”授权');return;
     }
@@ -318,8 +252,6 @@ function draw(frame={},media=video){
     ctx.save();
     if(kind==='camera'||kind==='mirror'){ctx.translate(W,0);ctx.scale(-1,1)}
     ctx.drawImage(media,x,y,w,h);
-    ctx.fillStyle='#8cffe6';
-    for(const p of (enabled.face||enabled.head?frame.mesh:[])||[])ctx.fillRect(p.x*w+x,p.y*h+y,2,2);
     if(frame.points){
       if(frame.hand?.pointing){
         const tip=frame.points[8];
@@ -340,16 +272,20 @@ function draw(frame={},media=video){
   ctx.fillStyle=grad;ctx.fillRect(0,0,W,H);
   ctx.fillStyle='#244047';
   for(let i=4;i<W;i+=24)for(let j=4;j<H;j+=24)ctx.fillRect(i,j,2,2);
-  const angle=-.39+(frame.head?.yaw||0)*.013;
-  const pts=mesh.v.map(([x,y,z])=>[442+22*(x*Math.cos(angle)+z*Math.sin(angle)),245-22*y,z]);
-  ctx.lineWidth=1;
-  for(const face of mesh.e){
+  const points=[[439,426],[360,378],[311,337],[269,302],[244,258],
+    [366,235],[351,167],[340,119],[330,80],[423,218],[424,140],[425,89],[426,48],
+    [478,231],[493,163],[502,116],[510,80],[522,259],[549,209],[565,177],[579,148]];
+  ctx.lineJoin='round';ctx.lineCap='round';
+  for(const path of [[0,5,9,13,17,0],[0,1,2,3,4],[5,6,7,8],[9,10,11,12],[13,14,15,16],[17,18,19,20],[1,5]]){
     ctx.beginPath();
-    for(const i of face)ctx.lineTo(...pts[i].slice(0,2));
-    ctx.closePath();ctx.strokeStyle='rgba(89,225,200,'+Math.max(.05,pts[face[0]][2]*.045)+')';ctx.stroke();
+    for(const i of path)ctx.lineTo(...points[i]);
+    if(path[0]===0 && path[1]===5){ctx.fillStyle='#1d5756';ctx.fill()}
+    ctx.strokeStyle='#60cfbb';ctx.lineWidth=5;ctx.stroke();
   }
-  ctx.fillStyle='#abffed';
-  for(const [x,y,z] of pts)if(z>1)ctx.fillRect(x-1.4,y-1.4,2.8,2.8);
+  points.forEach(([x,y],i)=>{
+    ctx.beginPath();ctx.arc(x,y,i%4===0?9:6,0,2*Math.PI);
+    ctx.fillStyle=i===8?'#ffe085':'#a0ffed';ctx.fill();
+  });
   ctx.strokeStyle='#699d99';ctx.lineWidth=2;
   for(const x of [-1,1])for(const y of [-1,1]){
     ctx.beginPath();ctx.moveTo(424+x*192,260+y*174);ctx.lineTo(424+x*192,260+y*202);
@@ -357,23 +293,13 @@ function draw(frame={},media=video){
   }
 }
 function demoFrame(ms){
-  const stage=Math.floor(ms/3700)%7, u=ms%3700;
-  const f={face:{},head:{pitch:0,yaw:0}};
-  if(u<2150){
-    if(stage===0||stage===4)f.face={mouthSmileLeft:.91,mouthSmileRight:.89};
-    if(stage===1)f.head.yaw=25*Math.sin(u*.009);
-    if(stage===2)f.hand={label:'Open_Palm',score:.94,x:.46};
-    if(stage===3)f.hand={label:'Closed_Fist',score:.91,x:.45};
-    if(stage>=5)f.hand={x:.5,y:.65,pointing:true,direction:stage===5?'食指向右':'食指向左'};
-    if(stage===4)f.hand={label:'Closed_Fist',score:.91,x:.45};
-  }
-  return f;
+  if(ms%3700>=2150)return {};
+  const stage=Math.floor(ms/3700)%7;
+  if(stage<2)return {hand:{x:.5,y:.6,pointing:true,direction:stage?'食指向左':'食指向右'}};
+  return {hand:{label:['Open_Palm','Closed_Fist','Thumb_Up','Victory','Thumb_Down'][stage-2],x:.5,score:.94}};
 }
 function stop(message){
   ++gen;cancelAnimationFrame(raf);detach();kind='';
-  calibration=baseline=undefined;
-  $('permissions').disabled=$('connect').disabled=$('lock').disabled=false;
-  $('calibrate').hidden=true;$('calibrate').classList.remove('done');show('calibrate','校准表情');
   if(vfc!=null)video.cancelVideoFrameCallback(vfc);
   vfc=null;$('backend').disabled=false;show('timing','停止识别后可切换');
   stream?.getTracks().forEach(t=>t.stop());stream=null;
@@ -381,15 +307,15 @@ function stop(message){
   video.pause();video.srcObject=null;video.removeAttribute('src');video.load();
   if(url)URL.revokeObjectURL(url);url=null;
   show('camera','开启摄像头');$('camera').classList.remove('stop');
-  show('source','待机');show('fps','— FPS');show('screenLabel','面部网格示意');
+  show('source','待机');show('fps','— FPS');show('screenLabel','手势示意');
   setDecision('等待输入');displayRows({});draw();setHint(message||'识别在本机完成，画面不会上传或保存。');
 }
 async function start(type,file){
   stop();kind=type;const token=gen;
   show('camera','停止识别');$('camera').classList.add('stop');show('source',labels[type]);
   try{
-    if(type==='camera' && isExtension){
-      await chrome.runtime.sendMessage({channel:'vf-control',op:'studio'});
+    if(type==='camera' && isExtension && !panelOnly){
+      await vfAPI.runtime.sendMessage({channel:'vf-control',op:'studio'});
       if(token!==gen)return;
     }
     if(type!=='demo'){
@@ -409,7 +335,7 @@ async function start(type,file){
         show('screenLabel','单帧检测 · 不触发指令');
         const found=Object.values(rows).filter(r=>byName.has(r?.name));
         setDecision(found.map(r=>r.name).join(' + ')||'未发现静态指令','单帧预览');
-        setHint('人脸关键点 '+(data.mesh?.length||0)+' 个，手部关键点 '+(data.points?.length||0)+' 个。图片不参与时序判断。');
+        setHint('手部关键点 '+(data.points?.length||0)+' 个。图片不参与时序判断。');
         return;
       }
       if(type==='camera'){
@@ -417,14 +343,14 @@ async function start(type,file){
         showCamera('正在连接…');
         const s=await openCamera();
         if(token!==gen){s.getTracks().forEach(t=>t.stop());return}
-        stream=s;video.srcObject=s;$('calibrate').hidden=!enabled.face;
+        stream=s;video.srcObject=s;
         showCamera(s.getVideoTracks()[0].label||'相机已连接');
         s.getVideoTracks()[0].onended=()=>{if(token===gen)stop('摄像头已断开')};
       } else video.src=url=URL.createObjectURL(file);
       await video.play();if(token!==gen)return;
-      show('screenLabel','本地识别');setHint(type==='camera'?(isExtension?'当前仅模拟，可连接抖音推荐页。':'本地预览中，控制抖音请用扩展。'):'本地视频仅模拟，播放完毕后自动停止。');
+      show('screenLabel','本地识别');setHint(type==='camera'?(isExtension?'当前仅模拟，可连接视频页。':'本地预览中，控制网页请用扩展。'):'本地视频仅模拟，播放完毕后自动停止。');
     }else{
-      setHint('使用合成信号轮播微笑、摇头、举掌、握拳、冲突和食指左右指向。未启用模型。');
+      setHint('轮播食指左右指向、张掌、握拳、竖拇指、比 V 和拇指朝下。未启用模型。');
       show('screenLabel','模拟信号 · 非实测');
     }
     let last=-1000,vt=-1,frames=0,begin=performance.now(),fpsAt=begin,cost=0;
@@ -438,14 +364,13 @@ async function start(type,file){
         vt=video.currentTime;last=t;
         try{
           const autoPause=type==='camera' && $('autoPause').checked && !locked;
-          const frame=type==='demo'?demoFrame(t-begin):models.detect(video,t,autoPause?{...enabled,head:true}:enabled);
+          const frame=type==='demo'?demoFrame(t-begin):models.detect(video,t,{hand:true,attention:autoPause});
           cost+=performance.now()-t;
           draw(frame);
-          if(calibration)collectNeutral(frame.face,t);
-          else {
+          {
             const waiting=engine.arming;
             const state=engine.update(frame,type==='file'?vt*1000:t,enabled,+$('duration').value,
-              {...gestureOptions(),baseline,autoPause,allowSocial:target===null||canSocial});
+              {...gestureOptions(),autoPause,allowSocial:target===null||canSocial});
             displayRows(state.rows);
             if(!locked)renderDecision(state,t,waiting);
           }
@@ -477,7 +402,7 @@ window.addEventListener('pagehide',()=>{endPreview();stop();models?.close()});
 draw();
 
 function controlQuick(op){
-  if(mirror)return chrome.runtime.sendMessage({channel:'vf-control',op,session:mirror.id});
+  if(mirror)return vfAPI.runtime.sendMessage({channel:'vf-control',op,session:mirror.id});
 }
 function requestPreview(){
   previewChannel?.postMessage({op:document.hidden?'hide':'watch'});
@@ -497,15 +422,14 @@ function showQuick(run){
     return;
   }
   if(run.id!==mirror?.id){
-    endPreview();stop();kind='mirror';mirror=run;
+    endPreview();stop();kind='mirror';mirror=run;site=run.site;
     document.body.classList.add('live','mirroring');
     show('source','后台摄像头');show('screenLabel','正在连接预览…');
     showCamera('正在连接…');
     show('camera','停止后台');$('camera').classList.add('stop');
-    show('mode','已连接抖音');show('connect','收起控制台');
-    $('quickSocial').hidden=false;
+    show('mode','已连接'+site.name);show('connect','收起控制台');
+    $('quickSocial').hidden=!site.social;
     $('file').disabled=$('demo').disabled=$('backend').disabled=true;
-    $('calibrate').hidden=!enabled.face;
     setHint('调整后自动生效。收起或关闭小窗，后台识别会继续运行。');
     previewChannel=new BroadcastChannel('vf-panel-'+run.id);
     previewChannel.onmessage=({data})=>{
@@ -517,11 +441,6 @@ function showQuick(run){
         show('screenLabel','后台识别 · 实时预览');
         show('fps',data.fps?data.fps+' FPS':'预热中');
         show('timing',data.delegate+' · 推理 '+data.cost+' ms');
-        if(calibration){collectNeutral(data.frame.face,performance.now());return}
-        if(!data.state)return;
-        baseline=data.baseline;
-        $('calibrate').classList.toggle('done',!!baseline);
-        show('calibrate',baseline?'已校准 · 重置':'校准表情');
         displayRows(data.state.rows);
         // The offscreen engine alone dispatches actions. This view only renders progress.
         renderDecision({...data.state,result:null,denied:[]},performance.now(),false);
@@ -530,15 +449,27 @@ function showQuick(run){
     requestPreview();heartbeat=setInterval(requestPreview,600);
   }
   mirror=run;canSocial=run.social;
-  show('target',canSocial?'允许点赞和收藏':'仅播放与切换');
+  show('target',targetLabel());
   show('quickSocial',canSocial?'关闭点赞收藏':'开启点赞收藏');
 }
-if(isExtension){
+if(panelOnly){
+  setHint('兼容模式 · 开启摄像头后点击“连接视频页”。使用时请保留此小窗。');
+  vfAPI.tabs.onRemoved.addListener(id=>{if(target===id)stop('视频页已关闭。')});
+  vfAPI.tabs.onUpdated.addListener((id,change)=>{
+    if(target===id && (change.status==='loading'||(change.url && vfSite(change.url)?.name!==site.name)))stop('视频页已变更，请重新连接。');
+  });
+  vfAPI.tabs.onActivated.addListener(async()=>{
+    const id=target;
+    if(id===null)return;
+    const tab=await vfAPI.tabs.get(id).catch(()=>null);
+    if(target===id && !tab?.active)stop('视频页已切换。');
+  });
+}else if(isExtension){
   $('quickSocial').onclick=()=>controlQuick('social');
   document.addEventListener('visibilitychange',requestPreview);
-  chrome.storage.session.onChanged.addListener(changes=>{
+  vfAPI.storage.session.onChanged.addListener(changes=>{
     if(changes.camera)showQuick(changes.camera.newValue);
   });
-  setHint(new URLSearchParams(location.search).get('hint')||'在抖音页点击视动图标可启动后台识别。');
-  showQuick((await chrome.storage.session.get('camera')).camera);
+  setHint(new URLSearchParams(location.search).get('hint')||'在支持的视频页点击视动图标可启动后台识别。');
+  showQuick((await vfAPI.storage.session.get('camera')).camera);
 }

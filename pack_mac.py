@@ -38,10 +38,11 @@ def offline():
     for model in ['face_landmarker', 'gesture_recognizer']:
         name='models/'+model+'.task'
         vision=vision.replace("modelAssetPath:'"+name+"'", "modelAssetBuffer:bytes('"+name+"')")
-    app=read('app.mjs').split('\n',3)[3].replace("await (await fetch('mesh.json')).json()",read('mesh.json'))
+    app=read('app.mjs').split('\n',3)[3]
     script='const assets='+json.dumps(assets)+';\n'+boot+read('engine.mjs')+'\n'+vision+'\n'+read('camera.mjs')+'\n'+app
     assert 'modelAssetPath' not in script and 'FilesetResolver' not in script
     html=read('index.html').replace('<link rel="stylesheet" href="app.css">','<style>'+read('app.css')+'</style>')
+    html=html.replace('<script src="sites.js"></script>','<script>'+read('sites.js')+'</script>')
     return html.replace('<script type="module" src="app.mjs"></script>', '<script type="module">'+script+'</script>')
 
 
@@ -57,7 +58,7 @@ def build():
             for file in sorted((root/folder).rglob('*')):
                 if file.is_file() and not file.name.startswith('.') and '__pycache__' not in file.parts:
                     add(file.relative_to(root).as_posix(), file.read_bytes())
-        for name in ['Mac使用说明.txt','Start-Mac.command','preview.py','preview.png','README.md','pack_mac.py']:
+        for name in ['Mac使用说明.txt','Windows使用说明.txt','GUIDE.md','build_extensions.py','prepare_tests.py','Start-Mac.command','preview.py','preview.png','README.md','pack_mac.py']:
             data=(root/name).read_bytes()
             add(name,data if name.endswith('.png') else data.replace(b'\r\n',b'\n'))
         add('VisionFlow.html',offline().encode())

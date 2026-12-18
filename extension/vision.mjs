@@ -25,14 +25,13 @@ async function initialize(delegate){
     delegate,
     detect(video,t,enabled){
       const out={};
-      if(enabled.face||enabled.head){
+      if(enabled.attention){
         const faceData=face.detectForVideo(video,t);
         const m=faceData.facialTransformationMatrixes[0]?.data;
         if(m){
           out.head={pitch:Math.atan2(m[6],m[10])*180/Math.PI,
             yaw:Math.atan2(-m[2], Math.hypot(m[0],m[1]))*180/Math.PI};
-          out.face=Object.fromEntries(faceData.faceBlendshapes[0].categories.map(c=>[c.categoryName,c.score]));
-          out.mesh=faceData.faceLandmarks[0];
+          out.face=Object.fromEntries(faceData.faceBlendshapes[0].categories.filter(c=>c.categoryName.startsWith('eye')).map(c=>[c.categoryName,c.score]));
         }
       }
       if(enabled.hand){

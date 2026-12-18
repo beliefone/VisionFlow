@@ -1,16 +1,44 @@
 {
   "manifest_version": 3,
   "name": "VisionFlow · 视动",
-  "description": "在本机识别主动表情、头部动作和手势，控制抖音网页版。在推荐页点击图标开始或停止。",
-  "version": "0.5.2",
+  "description": "用手势控制抖音、小红书、哔哩哔哩、YouTube、腾讯视频和爱奇艺。支持切换视频、快进后退、播放暂停与可选的离屏暂停。",
+  "version": "0.6.0",
   "minimum_chrome_version": "116",
-  "permissions": ["offscreen","storage","contextMenus"],
-  "action": {"default_title": "点击开始或停止摄像头控制，右键打开控制台"},
-  "background": {"service_worker": "launch.js"},
-  "host_permissions": ["https://www.douyin.com/*"],
-  "content_scripts": [{
-    "matches": ["https://www.douyin.com/*"], "js": ["douyin.js"]
-  }],
+  "permissions": [
+    "offscreen",
+    "storage",
+    "contextMenus"
+  ],
+  "action": {
+    "default_title": "点击开始或停止摄像头控制，右键打开控制台"
+  },
+  "background": {
+    "service_worker": "launch.js"
+  },
+  "host_permissions": [
+    "https://www.douyin.com/*",
+    "https://www.bilibili.com/*",
+    "https://www.youtube.com/*",
+    "https://v.qq.com/*",
+    "https://www.iqiyi.com/*",
+    "https://www.xiaohongshu.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.douyin.com/*",
+        "https://www.bilibili.com/*",
+        "https://www.youtube.com/*",
+        "https://v.qq.com/*",
+        "https://www.iqiyi.com/*",
+        "https://www.xiaohongshu.com/*"
+      ],
+      "js": [
+        "sites.js",
+        "douyin.js"
+      ]
+    }
+  ],
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   }

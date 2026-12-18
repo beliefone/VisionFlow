@@ -32,13 +32,9 @@ canvas{width:100%;display:block}
 .output small,.intent strong{display:block}
 #mode{color:#ffce89;font-size:13px}.live #mode{color:var(--lime)}.live #connect,#camera.stop{color:#ffc4bb;background:#492e32}
 .bar{margin:19px 0 10px}
-#channels{display:grid;gap:6px}
 .channel{width:100%;text-align:left;padding:10px 14px;position:relative;overflow:hidden}
 .channel svg{color:var(--lime);width:22px;height:22px}
 .channel span{margin-left:auto;color:#b3c6d2;font-size:12px}
-.channel i{background:var(--lime);width:24px;border-radius:10px;height:14px;position:relative}
-.channel i:after{content:"";width:10px;height:10px;position:absolute;right:2px;top:2px;background:#17302b;border-radius:100%}
-.channel[aria-pressed=false]{opacity:.55}.channel[aria-pressed=false] i{background:#8496a2}.channel[aria-pressed=false] i:after{left:2px}
 .channel em{height:2px;background:var(--lime);position:absolute;bottom:0;left:0}
 .slider{margin:13px 1px}input{accent-color:var(--lime)}input[type=range]{flex:1;height:4px;min-width:40px}
 .intent{background:linear-gradient(105deg,#122e2c,#132228);border-color:#255047}
@@ -52,10 +48,6 @@ dialog form{text-align:right}#help form{float:right}#mapping div{display:flex;ju
 @media(min-width:800px){main{padding:6vh 32px}header{margin-bottom:28px}.grid{display:grid;grid-template-columns:1.45fr 1fr;gap:32px}.right>.bar:first-child{margin-top:0}.channel{padding:13px 16px}}
 @media(max-width:799px){main{max-width:545px;padding:12px 16px}.screen{max-height:31vh;display:flex;justify-content:center}canvas{width:auto;max-width:100%;object-fit:contain}.channel{padding:8px 13px}.output,.intent{padding:9px 13px}.bar{margin:12px 0 8px}}
 
-.presets{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-bottom:9px}
-.presets button{font-size:12px;white-space:nowrap;padding:6px 1px;background:transparent;color:#b3c6d2}
-.presets [aria-pressed=true],#calibrate.done{color:var(--lime);border-color:#376d63;background:#173633}
-#calibrate{position:absolute;bottom:12px;right:12px;background:#0c191ee8;font-size:12px;padding:5px 10px}
 .output>div{margin-right:auto}.output button{margin:0;white-space:nowrap}
 body.locked #mode{color:#ffce89}
 #lock{background:#243745;border-color:#445c69}
@@ -76,7 +68,7 @@ body.locked #mode{color:#ffce89}
 #confirm label{display:block;background:#213938;border-radius:9px;padding:12px;color:var(--lime)}
 .sensitivity{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap;margin:0 1px 10px;color:var(--muted);font-size:12px}
 .sensitivity select{color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:4px;margin-left:3px;font:inherit}
-#likeParams,#fingerParams{margin-left:auto;font-variant-numeric:tabular-nums}
+#fingerParams{margin-left:auto;font-variant-numeric:tabular-nums}
 .attention{display:flex;align-items:center;gap:6px;font-size:12px;margin:6px 0 10px;cursor:pointer}
 .attention small{margin-left:auto;font-size:11px}
 .mirroring #connect{color:#052d28;background:var(--lime);font-weight:600}

@@ -34,6 +34,7 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
         time.sleep(.2)
     print('camera',state,flush=True)
     assert state['frames']>=3 and not state['social']
+    assert state['mouthGuard'] and state['motionGuard'] and state['controlHand']=='any'
     assert page.evaluate("!document.querySelector('video').paused")
     try:page.wait_for_function('window.pauses===1',timeout=14500)
     except Exception:
@@ -54,13 +55,18 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     panel.screenshot(path=ext.parent/'.cache'/'mirror.png',full_page=True)
     assert panel.locator('#face,#head,#calibrate,#smileLevel,#nodLevel,[data-use]').count()==0
     panel.uncheck('#autoPause')
+    panel.uncheck('#motionGuard')
+    panel.uncheck('#mouthGuard')
+    panel.select_option('#controlHand','left')
     panel.select_option('#fingerLevel','light')
     panel.locator('#duration').fill('1050')
     for _ in range(25):
         if sw.evaluate(status)['hold']==1050:break
         time.sleep(.1)
     assert sw.evaluate(status)['hold']==1050
-    assert not sw.evaluate(status)['autoPause']
+    updated=sw.evaluate(status)
+    assert not updated['autoPause'] and not updated['mouthGuard'] and not updated['motionGuard']
+    assert updated['controlHand']=='left'
     assert sw.evaluate(status)['fingerLevel']=='light'
     panel.click('#quickSocial')
     panel.wait_for_selector('#quickSocial:text("关闭点赞收藏")',timeout=3500)

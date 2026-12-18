@@ -1,4 +1,4 @@
-import {actions, commands, Fusion, fingerSettings, isSocial} from './engine.mjs';
+import {actions, commands, Fusion, fingerSettings, guardSettings, isSocial} from './engine.mjs';
 import {loadModels} from './vision.mjs';
 import {openCamera,cameraPicker,cameraHelp} from './camera.mjs';
 const $=id=>document.getElementById(id), video=document.querySelector('video');
@@ -47,9 +47,12 @@ function suspend(value){
   setHint(locked?'已暂停发送指令，调整完成后点击恢复控制。':'放下手片刻即可开始控制。');
 }
 $('lock').onclick=()=>suspend(!locked);
+function guardOptions(){
+  return {controlHand:$('controlHand').value,mouthGuard:$('mouthGuard').checked,motionGuard:$('motionGuard').checked};
+}
 function saveSettings(){
   if(!isExtension)return;
-  localStorage.setItem('vf-settings',JSON.stringify({hold:+$('duration').value,autoPause:$('autoPause').checked,backend:$('backend').value}));
+  localStorage.setItem('vf-settings',JSON.stringify({...guardOptions(),hold:+$('duration').value,autoPause:$('autoPause').checked,backend:$('backend').value}));
 }
 if(isExtension){
   if(/^Win/i.test(navigator.platform)||navigator.userAgentData?.platform==='Windows'){
@@ -63,6 +66,10 @@ if(isExtension){
     $('winOptions').hidden=false;
   }
   const prefs=JSON.parse(localStorage.getItem('vf-settings')||'{}');
+  const guards=guardSettings(prefs);
+  $('controlHand').value=guards.controlHand;
+  $('mouthGuard').checked=guards.mouthGuard;
+  $('motionGuard').checked=guards.motionGuard;
   $('autoPause').checked=prefs.autoPause!==false;
   if(prefs.hold){$('duration').value=prefs.hold;show('ms',prefs.hold+' ms')}
   if(prefs.backend)$('backend').value=prefs.backend;
@@ -76,7 +83,7 @@ if(isExtension){
     if(msg.type==='vf-error')setHint(new URLSearchParams(msg.query).get('hint'));
   });
 }
-$('autoPause').onchange=()=>settingsChanged();
+for(const id of ['controlHand','mouthGuard','motionGuard','autoPause'])$(id).onchange=settingsChanged;
 function settingsChanged(){
   saveSettings();
   if(target!==null)suspend(true);
@@ -217,6 +224,7 @@ function renderDecision(state,t,waiting){
   if(waiting)setHint(site?.seek?'食指向左后退 10 秒，向右快进 10 秒。':'食指向右指下一条，向左指上一条。');
   if(result){resolve(result);return}
   if(state.away){setDecision('离屏已满 10 秒','回来后请主动播放');return}
+  if(state.guard){setDecision('已忽略手势',state.guard);return}
   if(site?.social && state.denied.length && !pending.length && !wait){
     const denied=state.denied[0];
     resolve({action:denied.action,events:[denied]});
@@ -244,6 +252,8 @@ function renderDecision(state,t,waiting){
     rows.hand?.release?'请先放松':!mirror && target===null?'仅模拟':'已就绪');
 }
 function draw(frame={},media=video){
+  const side=frame.hand?.sideScore>=.65 && frame.hand.side;
+  show('trackedSide',side?(side==='left'?'左手':'右手'):'单手操作');
   ctx.clearRect(0,0,W,H);
   if(kind==='mirror'||kind==='camera'||kind==='file'||kind==='image'){
     const mw=media.videoWidth||media.naturalWidth||media.width,mh=media.videoHeight||media.naturalHeight||media.height;
@@ -252,6 +262,13 @@ function draw(frame={},media=video){
     ctx.save();
     if(kind==='camera'||kind==='mirror'){ctx.translate(W,0);ctx.scale(-1,1)}
     ctx.drawImage(media,x,y,w,h);
+    if(frame.zone){
+      const z=frame.zone;
+      ctx.save();ctx.setLineDash([8,7]);ctx.lineWidth=2;
+      ctx.strokeStyle=frame.guard?'#ffbf72':'#ffe085b3';
+      ctx.beginPath();ctx.ellipse(z.x*w+x,z.y*h+y,z.rx*w,z.ry*h,0,0,2*Math.PI);ctx.stroke();
+      ctx.restore();
+    }
     if(frame.points){
       if(frame.hand?.pointing){
         const tip=frame.points[8];
@@ -299,6 +316,7 @@ function demoFrame(ms){
   return {hand:{label:['Open_Palm','Closed_Fist','Thumb_Up','Victory','Thumb_Down'][stage-2],x:.5,score:.94}};
 }
 function stop(message){
+  models?.resetTracking();
   ++gen;cancelAnimationFrame(raf);detach();kind='';
   if(vfc!=null)video.cancelVideoFrameCallback(vfc);
   vfc=null;$('backend').disabled=false;show('timing','停止识别后可切换');
@@ -329,7 +347,7 @@ async function start(type,file){
         img.src=url=URL.createObjectURL(file);
         await img.decode();
         if(token!==gen)return;
-        const data=models.detect(img,performance.now(),enabled);
+        const data=models.detect(img,performance.now(),{...enabled,...guardOptions()});
         const {rows}=engine.update(data,0,enabled,+$('duration').value,gestureOptions());
         displayRows(rows);draw(data,img);
         show('screenLabel','单帧检测 · 不触发指令');
@@ -364,7 +382,7 @@ async function start(type,file){
         vt=video.currentTime;last=t;
         try{
           const autoPause=type==='camera' && $('autoPause').checked && !locked;
-          const frame=type==='demo'?demoFrame(t-begin):models.detect(video,t,{hand:true,attention:autoPause});
+          const frame=type==='demo'?demoFrame(t-begin):models.detect(video,t,{...enabled,...guardOptions(),attention:autoPause});
           cost+=performance.now()-t;
           draw(frame);
           {

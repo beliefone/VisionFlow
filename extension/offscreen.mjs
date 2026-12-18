@@ -1,5 +1,5 @@
 import {loadModels} from './vision.mjs';
-import {Fusion} from './engine.mjs';
+import {Fusion,guardSettings} from './engine.mjs';
 import {openCamera,cameraHelp} from './camera.mjs';
 
 // Only the extension worker starts capture. A visible extension popup can request a local preview.
@@ -9,7 +9,7 @@ const notify=(op,data={})=>chrome.runtime.sendMessage({channel:'vf-worker',op,se
 function settings(){
   const config=JSON.parse(localStorage.getItem('vf-settings')||'{}');
   return {
-    hold:config.hold||850,autoPause:config.autoPause!==false,
+    ...guardSettings(config),hold:config.hold||850,autoPause:config.autoPause!==false,
     fingerLevel:localStorage.getItem('vf-fingerLevel')||'sensitive',
     backend:config.backend||'auto'
   };
@@ -28,7 +28,7 @@ function publish(canvas,frame,state,t,delegate,fps,cost){
   lastPreview=t;
   // A preview is a copy, never a second camera or a second command source.
   createImageBitmap(canvas).then(image=>{
-    try{preview.postMessage({op:'frame',image,frame:{hand:frame.hand,points:frame.points},state,delegate,fps,cost,cameraLabel:track.label})}
+    try{preview.postMessage({op:'frame',image,frame:{hand:frame.hand,points:frame.points,zone:frame.zone,guard:frame.guard},state,delegate,fps,cost,cameraLabel:track.label})}
     finally{image.close()}
   }).catch(()=>{});
 }
@@ -91,7 +91,7 @@ async function start(id,deviceId){
         }
         ctx.drawImage(value,0,0);
       }finally{value.close()}
-      const frame=models.detect(canvas,t,{hand:true,attention:config.autoPause});
+      const frame=models.detect(canvas,t,{...config,hand:true,attention:config.autoPause});
       frames++;count++;
       if(t-startTime>=1000){fps=Math.round(1000*count/(t-startTime));count=0;startTime=t}
       const state=engine.update(frame,t,undefined,config.hold,{...config,allowSocial:social});
@@ -125,5 +125,5 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   }
   if(session!==m.session)return;
   if(m.op==='social'){social=m.allow===true;engine.arm()}
-  reply({ok:true,frames,social,hold:config.hold,fingerLevel:config.fingerLevel,autoPause:config.autoPause,previewing:performance.now()<watchUntil});
+  reply({ok:true,frames,social,...guardSettings(config),hold:config.hold,fingerLevel:config.fingerLevel,autoPause:config.autoPause,previewing:performance.now()<watchUntil});
 });

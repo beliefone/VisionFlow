@@ -1,0 +1,6 @@
+* text=auto
+*.command text eol=lf
+*.task binary
+*.wasm binary
+*.png binary
+extension/vendor/** -text linguist-vendored

@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "VisionFlow · 视动",
+  "description": "在本机识别主动表情、头部动作和手势，控制抖音网页版。在推荐页点击图标开始或停止。",
+  "version": "0.5.2",
+  "minimum_chrome_version": "116",
+  "permissions": ["offscreen","storage","contextMenus"],
+  "action": {"default_title": "点击开始或停止摄像头控制，右键打开控制台"},
+  "background": {"service_worker": "launch.js"},
+  "host_permissions": ["https://www.douyin.com/*"],
+  "content_scripts": [{
+    "matches": ["https://www.douyin.com/*"], "js": ["douyin.js"]
+  }],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}

@@ -1,0 +1,12 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>视动 · 连接摄像头</title>
+<link rel="stylesheet" href="app.css"><main>
+<h1>连接摄像头</h1>
+<p id="hint" role="status"></p>
+<div class="backend">
+<label for="cameraDevice">摄像头</label>
+<select id="cameraDevice"><option value="">自动选择（优先内置相机）</option></select>
+<button id="refresh">刷新列表</button>
+</div>
+<p>扩展屏可使用主屏的相机。首次允许访问后才能看到完整的设备列表。画面只在本机识别，不录制或上传。</p>
+<button class="primary" id="allow">连接并启动视动</button>
+</main><script type="module" src="permit.js"></script></html>

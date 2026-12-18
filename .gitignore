@@ -1,0 +1,20 @@
+# Personal coursework and locally generated files
+*.doc
+*.docx
+*.pdf
+*.csv
+*.zip
+*.mov
+*.mp4
+*.webm
+*.log
+.env*
+.DS_Store
+Thumbs.db
+.cache/
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+/VisionFlow.html
+/samples/

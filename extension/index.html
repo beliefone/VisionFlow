@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VisionFlow · 视动控制台</title><link rel="stylesheet" href="app.css">
+</head><body>
+<main>
+<header>
+ <svg viewBox="0 0 36 36" width="35" height="35" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M4 8l10 21 6-13m-4-8 4 8 4-8m8 0L22 29"/><circle cx="14" cy="8" r="2" fill="currentColor" stroke="none"/></svg>
+ <h1>VisionFlow <span>视动</span></h1><small>v0.5.2</small>
+ <button id="guide">动作指南</button>
+</header>
+<div class="grid">
+<section class="left">
+<div class="screen">
+ <video muted playsinline hidden></video><canvas width="848" height="526"></canvas>
+ <div class="top"><span id="source">待机</span><span id="fps">— FPS</span></div>
+ <button id="calibrate" hidden>校准表情</button>
+ <div id="screenLabel">面部网格示意</div>
+</div>
+<div class="controls">
+<button id="camera" class="primary">开启摄像头</button>
+<button id="file">图片 / 视频</button><input id="upload" hidden type="file" accept="video/*,image/jpeg,image/png,image/webp">
+<button id="demo">模拟演示</button>
+</div>
+<div id="hint" role="status">识别在本机完成，画面不会上传或保存。</div>
+<label class="backend">摄像头 <select id="cameraDevice"><option value="">自动选择（优先内置相机）</option></select><span id="cameraNote">可跨屏使用</span></label>
+<label class="backend">推理设备 <select id="backend"><option value="auto">自动</option><option>GPU</option><option>CPU</option></select><span id="timing">停止识别后可切换</span></label>
+<div id="winOptions" hidden><label class="backend">下一条 <select id="winNext"><option value="key">↓ 方向键</option><option value="button">页面按钮</option></select><span>Windows · 不模拟滚轮</span></label></div>
+<div class="output">
+<div><b id="mode">模拟模式</b><small id="target">仅显示识别结果</small></div>
+<button id="quickSocial" hidden></button><button id="lock" hidden>暂停控制</button><button id="connect">连接抖音</button>
+</div>
+<div id="checks" hidden>
+  <button id="tryPrev">试切上一条</button><button id="tryNext">试切下一条</button>
+  <button id="permissions">点赞收藏未开启</button>
+</div>
+</section>
+<section class="right">
+<div class="bar"><h2>识别通道</h2><span>点击切换</span></div>
+<div class="presets" aria-label="识别方案">
+<button data-use="face head hand">全部通道</button><button data-use="head hand">交谈中</button><button data-use="face head">腾不出手</button><button data-use="hand">只用手势</button>
+</div>
+<div id="channels"></div>
+<label class="slider">动作保持 <input id="duration" type="range" min="450" max="1600" step="50" value="850"><output id="ms">850 ms</output></label>
+<div class="sensitivity">
+<label>微笑 <select id="smileLevel" aria-label="微笑灵敏度"><option value="standard">标准</option><option selected value="sensitive">灵敏</option><option value="light">更灵敏</option></select></label>
+<label>点头 <select id="nodLevel" aria-label="点头灵敏度"><option value="standard">标准</option><option selected value="sensitive">灵敏</option><option value="light">更灵敏</option></select></label>
+<small id="likeParams"></small>
+</div>
+<div class="sensitivity">
+<label>单指换片 <select id="fingerLevel" aria-label="单指换片灵敏度"><option value="standard">标准</option><option selected value="sensitive">灵敏</option><option value="light">更灵敏</option></select></label>
+<small id="fingerParams"></small>
+</div>
+<label class="attention"><input type="checkbox" id="autoPause" checked> 离屏 10 秒自动暂停 <small>使用人脸和视线估计</small></label>
+<div class="intent"><div class="ring" id="mark">·</div><div><small>当前指令</small><strong id="decision">等待输入</strong></div><span id="status"></span></div>
+<div class="bar history"><h2>指令记录</h2><button id="export" disabled>导出 CSV ↓</button></div>
+<div id="events"><small>首次触发后显示动作来源和执行结果</small></div>
+</section>
+</div>
+</main>
+<dialog id="help"><form method="dialog"><button>关闭</button></form><h2>动作指南</h2>
+<p>保持动作至进度条满，恢复自然姿态后再做下一次。点头和摇头需要连续两次。</p>
+<p><b>单指换片</b>　只伸食指，指向自己的右边切下一条，指向左边回上一条。斜着指也可以，默认保持 0.15 秒，每次只切一条。放松手势后再指。滑动或摆手不会换片。</p>
+<p><b>比 V 收藏</b>　开启点赞收藏后先放下手一秒，再分开伸直食指和中指，其余手指收起。保持至进度条满。已收藏的视频会跳过。</p>
+<p><b>拇指朝下</b>　开启点赞收藏后，握住其他四指，拇指朝下保持至进度条满。一次取消当前视频已有的点赞和收藏。状态不明确的项目会跳过。</p>
+<p><b>微笑点赞</b>　打开表情通道，连接时勾选允许点赞和收藏。保持微笑直到进度条满。可单独调整微笑和点头的灵敏度。下拉框旁显示微笑所需的保持时间和点头幅度。若自然表情也会触发，请校准或选“标准”。</p>
+<p><b>举掌暂停</b>　掌心朝镜头，张开手指并停稳约 0.65 秒。手掌上下移动不会换片。</p>
+<p>离屏检测会单独使用人脸、头部和眼部信号，即使关闭表情和头部指令也生效。返回后需要主动播放。校准时正视镜头，放松面部两秒。交谈时可选“交谈中”，只保留头部和手势。连接后可随时暂停控制，视频会继续原来的播放状态。</p>
+<div id="mapping"></div>
+<p>冲突时不执行。说话或进食时可关闭表情通道。请只让一人入镜。</p></dialog>
+<dialog id="confirm"><h2>连接当前抖音推荐页</h2><p>只控制选中的可见页面。请关闭评论输入框和弹窗。连接后请恢复自然姿态。</p>
+<label><input type="checkbox" id="social"> 允许手势等动作点赞、收藏和取消这两项</label>
+<p>开启后，持续微笑等自然动作也可能触发账号操作。切换通道、调整灵敏度或保持时间会暂停控制。请先在模拟模式调整动作保持时间。</p>
+<form method="dialog"><button value="cancel">取消</button> <button class="primary" value="ok">开始控制</button></form></dialog>
+<script type="module" src="app.mjs"></script>
+</body></html>

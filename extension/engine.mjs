@@ -1,3 +1,7 @@
+import {ThumbVotes} from './roi_vote.mjs';
+import {classifyPoint} from './models/point-mlp.mjs';
+import {classifyAux} from './models/aux-mlp.mjs';
+import {AuxWindow} from './aux_window.mjs';
 // All times are in ms. Model coefficients are signals, not calibrated intent probabilities.
 export const actions = {like:'点赞', next:'下一条', pause:'暂停', play:'播放', save:'收藏', clearSocial:'取消点赞和收藏', prev:'上一条'};
 export const isSocial=action=>['like','save','clearSocial'].includes(action);
@@ -66,6 +70,7 @@ export function controlSettings(prefs={}){
     hold:Number.isFinite(prefs.hold)?Math.max(450,Math.min(1600,Math.round(prefs.hold/50)*50)):850,
     pointCooldown:cooldownMs(prefs.pointCooldown,pointCooldown,2000),
     gestureCooldown:cooldownMs(prefs.gestureCooldown,gestureCooldown,3000),
+    playbackAssist:prefs.playbackAssist===true,
     autoPause:prefs.autoPause!==false,
     backend:['GPU','CPU'].includes(prefs.backend)?prefs.backend:'auto'
   };
@@ -147,10 +152,73 @@ class NodDetector {
     return state('已就绪 · 请点头');
   }
 }
+// Require consistent image-space shape before accepting weaker model scores.
+// Distances are ratios in the same normalized image space used by indexTip.
+export function poseEvidence(p){
+  if(p?.length!==21 || !p.every(q=>Number.isFinite(q?.x)&&Number.isFinite(q?.y)))return null;
+  const dist=(i,j)=>Math.hypot(p[i].x-p[j].x,p[i].y-p[j].y);
+  const scale=Math.max(dist(0,9),dist(5,17));
+  if(scale<1e-4)return null;
+  const tips=[8,12,16,20];
+  const reach=tips.map(i=>dist(i,0)/Math.max(1e-6,dist(i-2,0)));
+  const spread=tips.map(i=>dist(i,i-3)/scale);
+  const extended=reach.map((r,i)=>r>1.1 && spread[i]>.38);
+  const closed=reach.every(r=>r<1.05) && spread.every(r=>r<.65);
+  const gaps=tips.flatMap(i=>[p[i].y-p[4].y,p[i-2].y-p[4].y]);
+  const rise=(p[2].y-p[4].y)/scale;
+  const up=closed && rise>.20 && Math.min(...gaps)>.25*scale;
+  const down=closed && rise<-.20 && Math.max(...gaps)<-.25*scale;
+  const dx=p[8].x-p[5].x,dy=p[8].y-p[5].y;
+  const length=dist(5,6)+dist(6,7)+dist(7,8);
+  return {
+    dx,dy,curled:reach[1]<1 && reach[2]<1,
+    // A downward pointing hand can hide the wrist behind the knuckles.
+    // The middle fingertip can then project against the index.
+    foldedWrist:p[0].y-p[9].y>.25*scale && dy>1.4*scale && dist(5,8)>.96*length &&
+      p[8].y>=p[12].y && p[8].y-Math.max(p[16].y,p[20].y)>.25*scale &&
+      Math.abs(p[4].x-p[8].x)>.38*scale,
+    // The model can count curled fingers in a side view. Require the
+    // projected index to be straight and separate from three folded fingers.
+    single:spread[0]>.60 && dist(5,8)>.93*length && dist(8,12)>.58*scale &&
+      reach.slice(1).every(r=>r<.96) && reach[0]>1.15,
+    // Foreshortening may put curled fingertips far from the knuckles.
+    // Accept that projection only for a strongly separated, vertical thumb.
+    clearUp:rise>.4 && Math.min(...gaps)>.4*scale,
+    clearDown:rise<-.4 && Math.max(...gaps)<-.4*scale,
+    tucked:reach.every(r=>r<.95) && spread.every(r=>r<.82),
+    isolated:spread[0]>.68 && dist(8,12)>.38*scale && !extended[1] && !extended[2],
+    up,down,fist:closed&&!up&&!down,
+    palm:extended.every(Boolean),
+    fan:dist(8,12)>.20*scale && dist(8,20)>.40*scale,
+    victory:extended[0] && extended[1] && reach[2]<1.05 && reach[3]<1.05 &&
+      dist(8,12)>Math.max(.22*scale,1.10*dist(6,10)),
+    fingers:extended.filter(Boolean).length
+  };
+}
+
+function pointDirection(h,shape,axis){
+  if(!h)return null;
+  if(!h.depth || !shape)return h.direction;
+  // A small lateral offset on a nearly vertical finger is not a side command.
+  // Keep a dead zone between axes. Neither motion nor the wrist picks a sign.
+  const {dx,dy}=shape;
+  const vertical=axis==='vertical';
+  const along=vertical?dy:dx,across=vertical?dx:dy;
+  if(Math.abs(along)<Math.max(.04,Math.abs(across)*(vertical?1.1:.80)))return null;
+  if(h.direction && (h.label!=='None'||(shape.isolated && shape.curled)))return h.direction;
+  if(vertical && shape.foldedWrist && h.label==='None' && !h.open && !h.victory)return '食指向下';
+  if(!shape.single || h.open || h.victory || !['None','Pointing_Up'].includes(h.label))return null;
+  return vertical?(dy<0?'食指向上':'食指向下'):(dx<0?'食指向右':'食指向左');
+}
+
 export class Fusion {
   constructor(){this.reset()}
+  predictAux(points){return classifyAux(points)}
   reset(){
-    this.nod=null;
+    this.aux=new AuxWindow();
+    this.roiVotes=new ThumbVotes();this.roiAfter=-Infinity;
+    this.likeSeen=null;
+    this.nod=null;this.thumbWindow=[];this.sentThumb=null;
     this.tracks={hand:[]}; this.latches={}; this.pending=[];
     this.awaySince=null;this.autoPaused=false;this.relaxedSince=null;this.releaseDirection=false;
     this.until=0; this.cooldown=gestureCooldown; this.last=-1; this.arming=false; this.armStart=null; this.initial=new Map(); this.lastFinger=-Infinity;
@@ -181,7 +249,7 @@ export class Fusion {
     if(!latch.sent && t-latch.start>=ms){
       latch.sent=true; emit(name);
     }
-    return {name,progress:Math.max(0,Math.min(1,(t-latch.start)/ms)),value:signal[1]};
+    return {name,progress:Math.max(0,Math.min(1,ms?(t-latch.start)/ms:1)),value:signal[1]};
   }
   update(frame,t,enabled={hand:true},holdMs=850,options={}){
     if(options.controlMode==='nod'){
@@ -210,7 +278,7 @@ export class Fusion {
       this.awaySince??=t;
       if(this.autoPaused || t-this.awaySince>=10000){
         const result=this.autoPaused?undefined:{action:'pause',events:[{name:'离屏 10 秒',action:'pause',mode:'attention',t}]};
-        this.autoPaused=true;this.pending=[];this.latches={};this.tracks={hand:[]};
+        this.roiVotes.clear();this.autoPaused=true;this.pending=[];this.latches={};this.tracks={hand:[]};
         return {rows,denied,arming:false,pending:[],wait:0,result,away:true};
       }
     }else{
@@ -226,11 +294,33 @@ export class Fusion {
         this.pending.push({...index.get(name),t});
     };
     const h=enabled.hand && frame.hand;
-    const direction=h?.direction;
-    const {pointMs}=fingerSettings(holdMs,options.fingerLevel);
+    // A stray pointing flag can replace the shared hand latch for one frame.
+    // A thumb that has never left the model output has not been released.
+    if(this.sentThumb && hands[h?.label]!==this.sentThumb)this.sentThumb=null;
+    const shape=h && poseEvidence(frame.points);
+    // Two lost labels at 12 fps need not mean a release. This latch
+    // affects likes only, so the direction detector remains independent.
+    if(this.likeSeen!==null){
+      if(t-this.likeSeen>300)this.likeSeen=null;
+      else if(h?.label==='Thumb_Up' || (h?.label==='None' && shape?.clearUp))this.likeSeen=t;
+    }
+    // Covering the mouth or touching the face can resemble an index point in 3D.
+    const rawDirection=this.sentThumb?null:pointDirection(h,shape,options.switchAxis);
+    // In a downward point, a bent wrist can resemble a downward thumb.
+    // Never override a closed thumb pose, a V or an open hand.
+    const folded=!this.sentThumb && options.switchAxis==='vertical' && shape?.foldedWrist &&
+      h.label==='Thumb_Down' && !shape.down && !shape.tucked && !h.open && !h.victory &&
+      shape.dy>1.1*Math.abs(shape.dx);
+    const vote=(rawDirection || folded) && h.depth && shape && classifyPoint(frame.points);
+    const direction=rawDirection || (folded && vote?.name==='食指向下' && vote.score>=.95?'食指向下':null);
+    if(direction || h?.pointing || h?.open || h?.victory || h?.label==='Closed_Fist')
+      this.pending=this.pending.filter(e=>!e.roi);
+    const settings=fingerSettings(holdMs,options.fingerLevel);
+    const inferred=direction && (!rawDirection || direction!==h.direction || (h.label==='None' && shape && !(shape.isolated && shape.curled)));
+    const pointMs=inferred?Math.max(200,settings.pointMs):settings.pointMs;
     // A held point fires once. Changing directly to the other side does
     // not rearm it; lower the hand or leave the pointing pose first.
-    if(direction){
+    if(direction || (h?.depth && (h.pointing || shape?.single))){
       this.relaxedSince=null;
       if(this.arming)this.releaseDirection=true;
     }else{
@@ -239,42 +329,152 @@ export class Fusion {
     }
     const track=this.tracks.hand;
     if(!h)track.length=0;
-    else track.push({...h,t});
+    else track.push({...h,direction,t});
     while(track.length && t-track[0].t>Math.max(220,pointMs))track.shift();
     const recent=track.filter(p=>t-p.t<=220);
     const span=(samples,key)=>{
       const values=samples.map(s=>s[key]).filter(Number.isFinite);
       return values.length?Math.max(...values)-Math.min(...values):0;
     };
-    const open=h && !h.pointing && !h.victory && (h.open ||
-      (h.label==='Open_Palm' && h.score>=.45 && (h.fingers??4)>=3));
+    const open=h && !h.pointing && !h.victory && (shape ?
+      shape.palm && ((h.open && shape.fan) || (h.label==='Open_Palm' && h.score>=.45)) :
+      h.open || (h.label==='Open_Palm' && h.score>=.45 && (h.fingers??4)>=3));
     if(h?.pointing || (open && (span(recent,'tipX')>.055 || span(recent,'x')>.065)))this.lastFinger=t;
     const suppressPalm=open && t-this.lastFinger<450;
     if((h?.pointing || suppressPalm) && this.latches.hand?.name==='举起手掌')delete this.latches.hand;
     // Movement only vetoes a point. It can never choose a direction.
     const held=direction?track.filter(p=>p.direction===direction && t-p.t<=pointMs):[];
-    const moving=span(recent,'x')>.11 || span(recent,'y')>.13 ||
+    // Once an independent classifier agrees on consecutive frames, only
+    // the recent steady part of the gesture needs to pass the motion veto.
+    // The release requirement applies even on early confirmation.
+    const agree=!!direction && vote?.name===direction && vote?.score>=.85;
+    const previous=track.at(-2);
+    if(h){
+      const last=track.at(-1);
+      last.agrees=agree;
+      last.strong=agree && vote.score>=.95;
+      last.across=shape && (options.switchAxis==='vertical'?shape.dx:shape.dy);
+    }
+    const confirmed=agree && previous?.agrees && previous.direction===direction &&
+      t>previous.t && t-previous.t<=100 && holdMs<=850 && options.fingerLevel!=='standard';
+    const motion=confirmed?recent.filter(p=>t-p.t<=120):recent;
+    const moving=span(motion,'x')>.11 || span(motion,'y')>.13 ||
       (direction && (span(held,'tipX')>.045 || span(held,'tipY')>.06));
-    const classified=h && !h.pointing && h.label!=='Open_Palm' && h.score>=.65 && hands[h.label];
-    const gesture=direction || (open?'举起手掌':h?.victory?'比 V':classified);
-    const confidence=gesture && hands[h.label]===gesture?h.score:undefined;
-    const duration=direction?pointMs:open?Math.max(450,holdMs-300):
+    const minScore=.50;
+    const verticalThumb=shape && ((h.label==='Thumb_Up' && shape.clearUp) ||
+      (h.label==='Thumb_Down' && shape.clearDown));
+    const projected=verticalThumb && h.depth && shape.tucked && h.score>=.8;
+    const matched=projected || shape && ((h.label==='Thumb_Up' && shape.up) ||
+      (h.label==='Thumb_Down' && shape.down) || (h.label==='Closed_Fist' && shape.fist) ||
+      (h.label==='Victory' && shape.victory));
+    // A bent index can produce a pointing flag. A genuine direction still wins.
+    const classified=h && h.label!=='Open_Palm' &&
+      (shape ? matched && h.score>=minScore : !h.pointing && h.score>=.65) && hands[h.label];
+    const hint=enabled.hand && options.playbackAssist===true && frame.playback?.action;
+    const supplement=hint==='play' && (!shape||shape.fist)?'握拳':
+      hint==='pause' && (!shape||shape.palm && shape.fan)?'举起手掌':null;
+    const victory=h?.victory && (!shape || shape.victory);
+    // Only accelerate tracked hands at the default hold. Never use a
+    // playback hint alone as evidence for a social action.
+    const tracked=holdMs===850 && h?.depth && shape && Number.isFinite(h.tipX+h.tipY) &&
+      !direction && !this.arming && t>=this.until;
+    const prediction=tracked?this.predictAux(frame.points):null;
+    const aux=this.aux.update(t,h,shape,prediction,allowSocial);
+    const corroborated=aux?.stable && aux.strong && aux.n>=3;
+    const supportedLike=allowSocial && corroborated && aux.key===0 && !open && !victory &&
+      !this.sentThumb && !shape.single;
+    const gesture=direction || (open?'举起手掌':victory?'比 V':classified || (supportedLike?'竖起拇指':null)) || supplement;
+    const confidence=gesture && hands[h?.label]===gesture?h.score:undefined;
+    // Only the default sensitive setting can confirm a point one frame
+    // earlier. Require three successive, stationary, agreeing observations.
+    const trio=confirmed?track.slice(-3):[];
+    const quick=confirmed && !inferred && holdMs===850 &&
+      (options.fingerLevel??'sensitive')==='sensitive' && held.length>=3 &&
+      trio.every(p=>p.strong && p.direction===direction) &&
+      span(trio,'across')<=.025 && span(trio,'x')<=.03 && span(trio,'y')<=.04 &&
+      span(held,'tipX')<=.03 && span(held,'tipY')<=.04;
+    let duration=direction?(quick?80:pointMs):gesture==='举起手掌'?Math.max(450,holdMs-300):
       gesture==='握拳'?Math.max(450,holdMs-100):holdMs;
-    const ready=gesture && !moving && !suppressPalm && !(direction && this.releaseDirection);
+    if(tracked && gesture===hands[h.label]){
+      if(gesture==='竖起拇指' && allowSocial)duration=600;
+      if(aux?.steady && (gesture==='握拳' || gesture==='比 V' && allowSocial))duration=500;
+    }
+    const matching=corroborated && ['竖起拇指','握拳','比 V','拇指朝下','举起手掌'][aux.key]===gesture &&
+      (allowSocial || aux.key===1 || aux.key===4);
+    // This window already measures the hold. Do not start another
+    // countdown after the last corroborating frame has arrived.
+    // A moving palm is common during zoom. Its original hold still applies.
+    const rapid=matching && aux.key!==4 && aux.n>=4 &&
+      (aux.key!==1 && aux.key!==2 || aux.steady) && aux.ms>=[300,360,400,400][aux.key];
+    if(rapid)duration=0;
+    const ready=gesture && (!moving || supportedLike && aux.ms>=200) && !suppressPalm && !(direction && this.releaseDirection);
     if(isDirection(this.latches.hand?.name) && (!direction || moving))delete this.latches.hand;
-    rows.hand=this.hold('hand',ready?[gesture,confidence]:null,t,duration,name=>{
+    // A geometry-only palm must remain continuous. Do not bridge a run
+    // of uncertain observations when the model never settled on a palm.
+    if(!gesture && h?.label==='None' && this.latches.hand?.name==='举起手掌' &&
+        !this.latches.hand.sent)delete this.latches.hand;
+    const fast=ready && allowSocial && !this.arming && t>=this.until &&
+      holdMs<=850 && verticalThumb && h.depth && gesture===hands[h.label] && h.score>=.60;
+    const window=this.thumbWindow;
+    if(!fast || (window.length && (window.at(-1).name!==gesture ||
+        t<=window.at(-1).t || t-window.at(-1).t>180)))window.length=0;
+    if(fast)window.push({name:gesture,t,score:h.score,x:h.x,y:h.y});
+    while(window.length && t-window[0].t>560)window.shift();
+    // At 6 fps four observations span half a second. Require a higher
+    // mean score and a longer span when the fifth one cannot fit.
+    const sparse=window.length===4 && t-window[0].t>=450;
+    const consensus=(sparse || window.length>=5) && t-window[0].t>=400 &&
+      span(window,'x')<=.10 && span(window,'y')<=.12 &&
+      window.reduce((sum,q)=>sum+q.score,0)>=(sparse ? .80 : .72)*window.length;
+    rows.hand=this.hold('hand',ready?[gesture,confidence]:null,t,consensus && !rapid?400:duration,name=>{
       if(isDirection(name))this.releaseDirection=true;
+      if(frame.roiEnabled && this.roiVotes.held?.key===(name==='竖起拇指'?0:name==='拇指朝下'?3:-1) &&
+         t-this.roiVotes.held.t<=550)return;
+      if(name===this.sentThumb || (name==='竖起拇指' && this.likeSeen!==null))return;
       emit(name);
+      if((consensus || rapid && (aux.key===0 || aux.key===3)) && this.pending[0]?.name===name)this.pending[0].early=true;
     });
     if(direction && this.releaseDirection)rows.hand={name:direction,release:true};
     const prompt=options.switchAxis==='vertical'?'请指向上或下':'请指向左或右';
     if(!rows.hand && h) rows.hand={name:suppressPalm?'手掌请停稳':moving?'请停稳':h.pointing?prompt:'跟踪中'};
+    // The asynchronous branch may propose only a thumb. Keep all other
+    // cues and their timestamps owned by the full-frame tracker.
+    const roi=this.roiVotes;
+    const blocked=t<this.roiAfter || !allowSocial || !enabled.hand || holdMs!==850 || direction || open || victory ||
+      h?.pointing || shape?.single || gesture && !['竖起拇指','拇指朝下'].includes(gesture);
+    if(blocked)roi.q.length=0;
+    if(!allowSocial || !enabled.hand || holdMs!==850)roi.clear();
+    if(roi.held && frame.roiEnabled && h?.label===(roi.held.key===0?'Thumb_Up':'Thumb_Down') &&
+       t-roi.held.t<=550)roi.held.t=t;
+    const proposal=roi.observe(t,blocked?null:frame.roi,this.arming);
+    if(t<this.until)roi.q.length=0;
+    if(proposal && !this.arming && t>=this.until && !this.pending.length && !this.sentThumb &&
+        (!gesture || gesture===proposal) && (proposal!=='竖起拇指' || this.likeSeen===null) &&
+        !(t-this.initial.get(proposal)<=300) && !this.latches.hand?.sent){
+      emit(proposal);
+      if(this.pending.length){
+        this.pending[0].early=true;this.pending[0].roi=true;
+        rows.hand={name:proposal,progress:1};
+      }
+    }
+    if(!allowSocial)this.pending=this.pending.filter(e=>!isSocial(e.action));
     let result;
     const fingerOnly=this.pending.length && this.pending.every(e=>isDirection(e.name));
-    if(fingerOnly || (this.pending.length && t-this.pending[0].t>=360)){
+    if(fingerOnly || (this.pending.length && t-this.pending[0].t>=(this.pending[0].early?230:360))){
       const events=this.pending;this.pending=[];
       const kinds=new Set(events.map(e=>e.action));
       result={action:kinds.size===1?events[0].action:'conflict',events};
+      if(result.action==='like'||result.action==='clearSocial'){
+        roi.held={key:result.action==='like'?0:3,t};roi.q=[];
+      }
+      if(result.action==='like' && holdMs===850 && h?.depth)this.likeSeen=t;
+      if((result.action==='like'||result.action==='clearSocial') &&
+          hands[h?.label]===events[0].name)this.sentThumb=events[0].name;
+      // A confirmed switch is active input even if a close-up hand hides
+      // the face. Never override a detected gaze away or an existing pause.
+      if(fingerOnly && options.autoPause && h?.depth && !frame.head && !frame.face &&
+          (result.action==='prev' || result.action==='next'))this.awaySince=t;
+      if(fingerOnly)this.roiAfter=t+1000;
       this.startCooldown(t,fingerOnly,options);
       this.tracks={hand:[]};
     }

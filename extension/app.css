@@ -90,3 +90,12 @@ body.locked #mode{color:#ffce89}
 .nodInfo b{color:var(--lime);font-weight:600}
 .nodInfo p{font-size:13px;margin:6px 0 10px;color:#c7dcd9;line-height:1.65}
 .nodOnly .attention,.nodOnly #checks:not([hidden]),.nodOnly #quickSocial{display:none}
+
+#updates{font-size:12px;padding:6px 9px;color:var(--lime)}
+#updates.primary{color:#052d28}
+#updates:not([hidden])+#guide{margin-left:0}
+#updateDialog a{color:var(--lime)}
+#updateDialog form{display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap}
+#updateDialog label{color:var(--ink);cursor:pointer}
+#updateStatus{color:var(--lime)}
+@media(max-width:430px){header{gap:5px;flex-wrap:wrap}header h1 span{display:none}}

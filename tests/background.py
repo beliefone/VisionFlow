@@ -84,6 +84,8 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     assert sw.evaluate(status)['switchAxis']=='horizontal'
     panel.select_option('#switchAxis','vertical')
     assert '↓ 下一条' in panel.locator('#axisHint').inner_text()
+    assert not sw.evaluate(status)['playbackAssist']
+    panel.check('#playbackAssist')
     panel.uncheck('#autoPause')
     panel.select_option('#fingerLevel','light')
     panel.locator('#pointCooldown').fill('200')
@@ -93,6 +95,7 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
         if sw.evaluate(status)['hold']==1050:break
         time.sleep(.1)
     assert sw.evaluate(status)['hold']==1050
+    assert sw.evaluate(status)['playbackAssist']
     assert not sw.evaluate(status)['autoPause']
     assert sw.evaluate(status)['fingerLevel']=='light'
     panel.click('#quickSocial')
@@ -127,6 +130,7 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     assert toast.is_visible()
     reopened.select_option('#overlayMode','hidden')
     bar.wait_for(state='detached',timeout=1500)
+    assert reopened.is_checked('#playbackAssist')
     reopened.select_option('#controlMode','nod')
     for _ in range(30):
         if sw.evaluate("async()=> (await current()).nodOnly"):break
@@ -142,6 +146,7 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
         reset=sw.evaluate(status)
         if reset['hold']==850 and not reset['social'] and reset['switchAxis']=='horizontal':break
         time.sleep(.1)
+    assert not reset['playbackAssist'] and not reopened.is_checked('#playbackAssist')
     assert reset['controlMode']=='hand' and reopened.input_value('#controlMode')=='hand'
     assert reset['pointCooldown']==400 and reset['gestureCooldown']==1000
     assert reset['autoPause'] and reset['hold']==850 and not reset['social']

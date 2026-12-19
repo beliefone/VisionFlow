@@ -1,4 +1,5 @@
 importScripts('sites.js');
+importScripts('updates.js');
 // Session storage survives worker suspension but not a browser restart.
 const current=async()=> (await chrome.storage.session.get('camera')).camera;
 const message=(tabId,data)=>chrome.tabs.sendMessage(tabId,{type:'visionflow',...data});
@@ -7,6 +8,10 @@ const ui=(run,status,deniedAction)=>message(run.tabId,{action:'quick',status,soc
 const cameraURL=chrome.runtime.getURL('offscreen.html');
 const hasCamera=async()=> !!chrome.offscreen?.createDocument && (await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT'],documentUrls:[cameraURL]})).length>0;
 async function badge(text,title){
+  if(!text && await globalThis.vfUpdates?.available().catch(()=>false)){
+    text='NEW';
+    title='视动有新版本，右键打开控制台更新';
+  }
   await chrome.action.setBadgeBackgroundColor({color:text==='!'?'#b24034':'#10705d'});
   await chrome.action.setBadgeText({text});
   await chrome.action.setTitle({title});
@@ -94,6 +99,7 @@ async function toggleQuick(tab){
   const run=await current();
   if(run)return stopQuick(run);
   if(!vfSite(tab.url) || !chrome.offscreen?.createDocument || !chrome.runtime.getContexts)return openPanel();
+  globalThis.vfUpdates?.check().catch(()=>{});
   return startQuick(tab);
 }
 let queue=Promise.resolve();

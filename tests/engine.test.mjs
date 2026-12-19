@@ -332,9 +332,9 @@ test('可单独设置两类冷却，0 毫秒不影响保持和松手要求',()=>
   }
 });
 test('旧版配置沿用默认冷却，非法值回退或限制在界面范围内',()=>{
-  assert.deepEqual(controlSettings(),{controlMode:'hand',hold:850,pointCooldown:400,gestureCooldown:1000,autoPause:true,backend:'auto'});
+  assert.deepEqual(controlSettings(),{controlMode:'hand',hold:850,pointCooldown:400,gestureCooldown:1000,playbackAssist:false,autoPause:true,backend:'auto'});
   assert.deepEqual(controlSettings({hold:950,backend:'GPU',autoPause:false}),{
-    controlMode:'hand',hold:950,pointCooldown:400,gestureCooldown:1000,autoPause:false,backend:'GPU'
+    controlMode:'hand',hold:950,pointCooldown:400,gestureCooldown:1000,playbackAssist:false,autoPause:false,backend:'GPU'
   });
   assert.equal(controlSettings({pointCooldown:0}).pointCooldown,0);
   assert.equal(controlSettings({gestureCooldown:0}).gestureCooldown,0);

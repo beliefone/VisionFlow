@@ -1,10 +1,22 @@
 # VisionFlow · 视动
 
-用手势或点头控制网页版视频。食指向右，在短视频里看下一条，在长视频里快进 10 秒。张掌暂停，握拳播放。摄像头画面在本机处理。
+用食指切换短视频。默认向左看上一条、向右看下一条，选「上下指向」后向上看上一条、向下看下一条。普通长视频仍用左右指向后退或快进 10 秒。张掌暂停，握拳播放。摄像头画面在本机处理。
 
-**[下载 Chromium 版](https://github.com/beliefone/VisionFlow/releases/download/v0.6.4/VisionFlow-Chromium-0.6.4.zip)** · **[下载 Firefox 试用版](https://github.com/beliefone/VisionFlow/releases/download/v0.6.4/VisionFlow-Firefox-0.6.4.zip)** · [版本说明](https://github.com/beliefone/VisionFlow/releases/tag/v0.6.4) · [详细指南](GUIDE.md)
+**v0.7.9 正式版**　[Chrome / Edge 完整包](https://github.com/beliefone/VisionFlow/releases/download/v0.7.9/VisionFlow-Chromium-0.7.9.zip) · [Firefox 试用版完整包](https://github.com/beliefone/VisionFlow/releases/download/v0.7.9/VisionFlow-Firefox-0.7.9.zip) · [旧用户更新工具](https://github.com/beliefone/VisionFlow/releases/download/v0.7.9/VisionFlow-Updater.zip)
 
-**v0.6.4 新增纯享懒人版，默认仍为手势版。** 升级时请停用重复安装的旧版，避免两个版本同时响应。旧版下载 [v0.6.3](https://github.com/beliefone/VisionFlow/releases/tag/v0.6.3) · [v0.6.0](https://github.com/beliefone/VisionFlow/releases/tag/v0.6.0) · [v0.5.2](https://github.com/beliefone/VisionFlow/releases/tag/v0.5.2)
+**已经安装？** 保留原来的安装目录，按[更新步骤](#更新插件)操作，无需卸载。首次使用请看[安装与启动](#安装与启动)。[版本说明](https://github.com/beliefone/VisionFlow/releases/tag/v0.7.9) · [使用指南](GUIDE.md) · [隐私说明](PRIVACY.md)
+
+## 识别改进
+
+v0.7.8 起用本地小型神经网络复核四向指向。默认灵敏档下，三个连续画面方向一致且稳定时，最早可在 80 毫秒确认。只拍到手时，确认换片会重计离屏时间。
+
+手势版在默认保持值 850 毫秒下增加了拇指复查。导入视频、本地预览或开启点赞收藏后，YOLOv10n 在后台寻找候选手框，再交给 MediaPipe 手部关键点模型判断。食指换片仍走原来的全图识别。请让整只手离开画面边缘，保持拇指方向，出现指令提示后再放下手。
+
+默认保持值下，另一个本地分类器结合连续画面复核点赞、握拳、比 V、拇指朝下和张掌。保持动作至进度条满，再放下手。
+
+拇指手势可在连续多帧证据稳定时提前确认点赞和拇指向下。目标不明确时依次复查中央区域和镜像全图。设置动作保持为 900 毫秒或更长可关闭提前确认。手形和模型标签匹配时才接受较低分的手势。可选的「播放补判 · HOG + SVM」仅辅助播放和暂停，默认关闭。详见[使用指南](GUIDE.md)。运行 `python3 build_extensions.py` 可打包当前源码。
+
+[历史版本](https://github.com/beliefone/VisionFlow/releases) · [上一正式版 v0.6.4](https://github.com/beliefone/VisionFlow/releases/tag/v0.6.4)。如果曾经安装多份，请只启用一份，以免重复响应。
 
 ## 纯享懒人版
 
@@ -35,6 +47,32 @@
 
 在手势版中，所有列出的播放页均可尝试张掌暂停、握拳播放和离屏自动暂停。小红书需要打开带上下篇按钮的视频笔记，图文笔记不执行手势。切换到图文后需手动回到视频笔记。直播、广告、跨域嵌入播放器和受限内容不保证可用。
 
+## 更新插件
+
+### 第一次从旧版升级
+
+1. 停止识别，找到浏览器当初加载的 `extension` 文件夹。下载[旧用户更新工具](https://github.com/beliefone/VisionFlow/releases/download/v0.7.9/VisionFlow-Updater.zip)，把里面的文件全部解压到 **`extension` 的上一级**。如果解压后多了一层文件夹，请把里面的文件移出来。
+
+   ```text
+   原安装目录/
+   ├── extension/
+   │   └── manifest.json
+   ├── Update-Mac.command
+   ├── Update-Windows.cmd
+   ├── Update-Windows.ps1
+   └── 更新说明.txt
+   ```
+
+2. Mac 双击 `Update-Mac.command`，Windows 双击 `Update-Windows.cmd`，保留旁边的 `.ps1` 文件。工具自动选择对应浏览器的 GitHub 正式版，下载、校验、备份并替换文件。看到「已更新至」后继续。
+3. **重新加载扩展**。Chrome 打开 `chrome://extensions`，Edge 打开 `edge://extensions`，点击视动卡片上的重新加载按钮。Firefox 在 `about:debugging#/runtime/this-firefox` 点击「重新加载」。若临时扩展在重启后消失，重新临时载入原路径下的 `extension/manifest.json`。
+4. 刷新已打开的视频页，在控制台顶部查看版本号。由很早的旧版升级时，按浏览器提示确认所需的网站权限。
+
+### 以后收到新版提醒
+
+v0.7.9 起，使用解压版时默认自动检查新版。右键点 Chrome 或 Edge 的视动图标打开控制台，在顶部可手动检查或关闭自动检查。保留同级工具，收到提醒后停止识别，双击对应的工具。文件更新成功后，控制台会显示「待重载」，点击后选择「重新加载扩展」，再刷新视频页。
+
+**如果系统阻止脚本运行**，无需更改安全设置。下载对应浏览器的完整包，在别处解压。先将旧 `extension` 改名备份，再把新的 `extension` 放到原位置，执行第 3、4 步。要退回旧版，请将新目录改名，把对应的 `extension-backup-旧版本号-随机标识` 改回 `extension` 后重新加载。
+
 ## 安装与启动
 
 下载对应的 ZIP，**完整解压**到准备长期保留的文件夹。安装包包含模型，不需要安装编程环境。首次安装或更新后，刷新已打开的视频页，并允许扩展访问你要控制的网站。
@@ -57,9 +95,9 @@ Brave、Opera、Vivaldi 可以尝试同一个 Chromium 包。后台识别需要�
 
 | 手势 | 操作 | 使用提示 |
 | --- | --- | --- |
-| 食指按选定方向指 | 换片或调整进度 | 只伸食指，斜着也行。默认保持约 0.12 秒 |
+| 食指按选定方向指 | 换片或调整进度 | 只伸食指，尽量沿选定方向，通常保持约 0.12 秒，符合条件最早 0.08 秒。补充判断至少 0.2 秒 |
 | 张开手掌 | 暂停 | 掌心朝镜头，停稳约 0.55 秒 |
-| 握拳 | 播放 | 保持约 0.75 秒 |
+| 握拳 | 播放 | 握拳停稳，等进度条满 |
 | 竖拇指 | 抖音点赞 | 等进度条满 |
 | 比 V | 抖音收藏 | 伸直并分开食指和中指 |
 | 拇指朝下 | 同时取消抖音点赞和收藏 | 会取消此前手动添加的项目 |
@@ -85,7 +123,7 @@ Brave、Opera、Vivaldi 可以尝试同一个 Chromium 包。后台识别需要�
 
 ## 隐私与验证范围
 
-视动不录制或上传摄像头画面。页面脚本的访问范围限于上述六个站点的指定域名。设置保存在本机，控制台打开时可查看指令记录，点导出才会生成 CSV。项目与这些视频网站没有官方关联。
+视动不录制或上传摄像头画面。页面脚本的访问范围限于上述六个站点的指定域名。解压版检查更新时访问 GitHub 的公开发布接口，不发送视频页地址、画面或设置。设置保存在本机，控制台打开时可查看指令记录，点导出才会生成 CSV。项目与这些视频网站没有官方关联。
 
 测试使用 Chromium、Firefox、模拟摄像头和本地测试页。真实网站的页面改版、弹窗和播放器限制可能影响识别后的执行效果。未逐站验证真实账号和 Windows 真机。暂不提供 Safari 或手机端安装包。
 

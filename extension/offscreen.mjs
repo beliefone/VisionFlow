@@ -13,6 +13,7 @@ function settings(){
     fingerLevel:localStorage.getItem('vf-fingerLevel')||'sensitive'
   };
 }
+let activeModels;
 let config=settings(),preview,watchUntil=0,lastPreview=-Infinity;
 function livePreview(){
   const channel=new BroadcastChannel('vf-panel-'+session);
@@ -60,7 +61,7 @@ function handCue(state){
 
 window.addEventListener('storage',()=>{
   const previous=config.controlMode;
-  config=settings();engine.arm();
+  config=settings();activeModels?.resetAssist();engine.arm();
   if(session && previous!==config.controlMode){
     if(config.controlMode==='nod')social=false;
     notify('mode',{nodOnly:config.controlMode==='nod'}).catch(()=>{});
@@ -77,6 +78,7 @@ async function start(id,deviceId){
   catch(e){return {error:e.name,cameraError:true,detail:cameraHelp(e.name)||'无法启动摄像头，请检查相机设置。'}}
   [track]=stream.getVideoTracks();
   const models=await loadModels(config.backend);
+  activeModels=models;
   // Pull actual camera frames. Rendering callbacks stop in a hidden document.
   const reader=new MediaStreamTrackProcessor({track,maxBufferSize:1}).readable.getReader();
   // A stream can open without delivering video. Only report ON after a frame.
@@ -102,7 +104,7 @@ async function start(id,deviceId){
         }
         ctx.drawImage(value,0,0);
       }finally{value.close()}
-      const frame=models.detect(canvas,t,{nodOnly:config.controlMode==='nod',hand:true,attention:config.autoPause,switchAxis:config.switchAxis});
+      const frame=models.detect(canvas,t,{nodOnly:config.controlMode==='nod',hand:true,thumbRecovery:social,roiHold:config.hold,playbackAssist:config.playbackAssist,attention:config.autoPause,switchAxis:config.switchAxis});
       frames++;count++;
       if(t-startTime>=1000){fps=Math.round(1000*count/(t-startTime));count=0;startTime=t}
       const state=engine.update(frame,t,undefined,config.hold,{...config,allowSocial:social});
@@ -135,6 +137,6 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
     return true;
   }
   if(session!==m.session)return;
-  if(m.op==='social'){social=m.allow===true && config.controlMode!=='nod';engine.arm()}
+  if(m.op==='social'){social=m.allow===true && config.controlMode!=='nod';activeModels?.resetAssist();engine.arm()}
   reply({ok:true,frames,social,...config,previewing:performance.now()<watchUntil});
 });

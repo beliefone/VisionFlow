@@ -54,7 +54,7 @@ const cooldownOptions=()=>({pointCooldown:+$('pointCooldown').value,gestureCoold
 function saveSettings(){
   try{
     localStorage.setItem('vf-settings',JSON.stringify({
-      controlMode:$('controlMode').value,hold:+$('duration').value,...cooldownOptions(),autoPause:$('autoPause').checked,backend:$('backend').value
+      controlMode:$('controlMode').value,playbackAssist:$('playbackAssist').checked,hold:+$('duration').value,...cooldownOptions(),autoPause:$('autoPause').checked,backend:$('backend').value
     }));
     return true;
   }catch{return false}
@@ -65,6 +65,7 @@ function applySettings(config=controlSettings()){
   $('pointCooldown').value=config.pointCooldown;
   $('gestureCooldown').value=config.gestureCooldown;
   $('autoPause').checked=config.autoPause;
+  $('playbackAssist').checked=config.playbackAssist;
   $('backend').value=config.backend;
 }
 function showMode(){
@@ -129,7 +130,9 @@ if(isExtension){
   });
 }
 $('autoPause').onchange=()=>settingsChanged();
+$('playbackAssist').onchange=()=>settingsChanged();
 function settingsChanged(){
+  models?.resetAssist();
   const saved=saveSettings();
   if(target!==null)suspend(true);
   else {engine.reset();resetDecision()}
@@ -198,7 +201,7 @@ for(const [id,action] of [['tryPrev','prev'],['tryNext','next']]){
 const axisSelect=$('switchAxis');
 try{axisSelect.value=switchAxis(localStorage.getItem('vf-switchAxis'))}catch{}
 const activeAxis=()=>switchAxis(axisSelect.value,site);
-const gestureOptions=()=>({controlMode:$('controlMode').value,...cooldownOptions(),fingerLevel:$('fingerLevel').value,switchAxis:activeAxis()});
+const gestureOptions=()=>({controlMode:$('controlMode').value,playbackAssist:$('playbackAssist').checked,...cooldownOptions(),fingerLevel:$('fingerLevel').value,switchAxis:activeAxis()});
 $('guide').onclick=()=>{
   $('mapping').replaceChildren();
   const mapping=nodOnly()?[['head','点头','next']]:commandsForAxis(activeAxis());
@@ -216,7 +219,7 @@ function showGestureSettings(){
   const {pointMs}=fingerSettings(+$('duration').value,$('fingerLevel').value);
   const vertical=activeAxis()==='vertical';
   show('axisHint',site?.seek?'长视频仍用左右调整进度':vertical?'↑ 上一条　↓ 下一条':'← 上一条　→ 下一条');
-  show('fingerParams',(vertical?'上下':'左右')+'指向 · 保持 '+pointMs+' ms');
+  show('fingerParams',(vertical?'上下':'左右')+'指向 · 保持 '+pointMs+' ms'+(+$('duration').value===850 && $('fingerLevel').value==='sensitive'?' · 稳定时最快 80 ms':''));
 }
 axisSelect.onchange=()=>{
   try{localStorage.setItem('vf-switchAxis',axisSelect.value)}catch{}
@@ -443,6 +446,7 @@ function demoFrame(ms){
   return {hand:{label:['Open_Palm','Closed_Fist','Thumb_Up','Victory','Thumb_Down'][stage-2],x:.5,score:.94}};
 }
 function stop(message){
+  models?.resetAssist();
   ++gen;cancelAnimationFrame(raf);detach();kind='';
   if(vfc!=null)video.cancelVideoFrameCallback(vfc);
   vfc=null;$('backend').disabled=false;show('timing','停止识别后可切换');
@@ -488,6 +492,7 @@ async function start(type,file){
         setHint('手部关键点 '+(data.points?.length||0)+' 个。图片不参与时序判断。');
         return;
       }
+      if(!nodOnly() && +$('duration').value===850 && (target===null||canSocial))models.warmThumb();
       if(type==='camera'){
         setHint('请允许本窗口使用摄像头');
         showCamera('正在连接…');
@@ -514,7 +519,7 @@ async function start(type,file){
         vt=video.currentTime;last=t;
         try{
           const autoPause=!nodOnly() && type==='camera' && $('autoPause').checked && !locked;
-          const frame=type==='demo'?demoFrame(t-begin):models.detect(video,t,{nodOnly:nodOnly(),hand:true,attention:autoPause,switchAxis:activeAxis()});
+          const frame=type==='demo'?demoFrame(t-begin):models.detect(video,t,{nodOnly:nodOnly(),hand:true,thumbRecovery:target===null||canSocial,roiHold:+$('duration').value,mediaMs:type==='file'?vt*1000:t,playbackAssist:$('playbackAssist').checked,attention:autoPause,switchAxis:activeAxis()});
           cost+=performance.now()-t;
           draw(frame);
           {

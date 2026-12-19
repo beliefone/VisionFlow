@@ -1,0 +1,38 @@
+VisionFlow 视动 ｜ 已安装用户更新指南
+
+保留原安装目录，不用卸载。这个工具只更新解压版，不能独立安装插件。
+首次安装请从 https://github.com/beliefone/VisionFlow/releases/latest 下载 Chromium 或 Firefox 完整包。
+
+第一次使用更新工具
+1. 停止视动识别，找到浏览器当初加载的 extension 文件夹。打开它应能看到 manifest.json。
+2. 将更新工具包里的文件全部解压到 extension 的上一级。正确摆放如下：
+
+   原安装目录/
+     extension/
+       manifest.json
+     Update-Mac.command
+     Update-Windows.cmd
+     Update-Windows.ps1
+     更新说明.txt
+
+   如果解压后出现 VisionFlow-Updater 文件夹，请把里面的文件移出来。不要把脚本放进 extension。
+3. Mac 双击 Update-Mac.command。Windows 双击 Update-Windows.cmd，请保留同级的 .ps1 文件。
+   工具联网访问 GitHub，自动选择对应的正式版，下载、校验并替换文件。等看到“已更新至”或“暂无更新”。
+4. 重新加载扩展，再刷新之前打开的视频页。
+   Chrome 在地址栏输入 chrome://extensions，点击视动卡片的圆形箭头。
+   Edge 在地址栏输入 edge://extensions，点击视动卡片的“重新加载”。
+   Firefox 打开 about:debugging#/runtime/this-firefox，点视动旁的“重新加载”。
+   Firefox 重启后若临时扩展已消失，请重新临时载入原路径下的 extension/manifest.json。
+5. 打开视动控制台，查看顶部版本号。升级很早的旧版时，浏览器可能会提示确认新增的网站访问权限。
+
+下次更新
+从 v0.7.9 起，控制台会提醒有新版。保留更新工具，直接执行第 3、4 步。
+文件替换成功后，也可以在控制台点“待重载”→“重新加载扩展”，再刷新视频页。
+
+如果系统阻止脚本运行
+不必修改系统安全设置。下载对应浏览器的完整 ZIP，在别处解压。将旧 extension 改名备份，
+把新 extension 放到原位置，再做第 4、5 步。不要把新旧文件夹嵌套，也不用重复添加扩展。
+
+如果需要退回旧版
+停止识别，将现有 extension 改名，把工具保留的 extension-backup-旧版本号-随机标识 改回 extension，
+再做第 4 步。确认新版可用后，可以自行删除不再需要的备份。

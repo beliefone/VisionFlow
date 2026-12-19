@@ -12,8 +12,6 @@
 
 **更新工具**只在用户启动时运行。它从同一仓库获取最新版，按浏览器、版本和文件名选择附件，核对 GitHub 提供的 SHA-256，解压到临时目录并检查清单和关键文件。旧目录保存在同级的 `extension-backup-版本号-随机标识` 下。确认正常后可以自行清理。如果新版本无法使用，先停止识别，将新的 `extension` 改名，再把备份改回 `extension` 并重新加载。更新工具本身及说明文档不会被替换。请勿对源码工作区运行更新工具。
 
-**商店版**的材料、权限说明和提交步骤见[商店上架指南](https://github.com/beliefone/VisionFlow/blob/main/STORE.md)。使用 `python3 build_extensions.py --store` 单独构建。将生成的 `VisionFlow-Chromium-Store-版本号.zip` 提交 Chrome 网上应用店或 Edge 加载项商店，将 `VisionFlow-Firefox-Store-版本号.zip` 提交 Firefox 附加组件商店。它们的清单位于 ZIP 根目录，不包含 GitHub 更新程序。首次安装商店版后请停用原解压版。后续向同一商店条目发布更高版本，由浏览器按更新设置安装。仅生成 ZIP 不会发布到商店，原解压版也不会自动转换为商店版。参见 [Chrome 更新机制](https://developer.chrome.com/docs/extensions/develop/concepts/extensions-update-lifecycle)、[Edge 更新机制](https://learn.microsoft.com/en-us/microsoft-edge/extensions/update/auto-update)和 [Firefox 更新机制](https://extensionworkshop.com/documentation/manage/updating-your-extension/)。
-
 ## 五类手势的识别
 
 点赞时收拢其余手指，拇指向上露出拳面。取消点赞和收藏时将拇指朝下。握拳时收起拇指，张掌时自然分开指尖，比 V 时伸直食指和中指，其他手指收起。请稳定保持至出现指令提示。食指换片时请收起其余手指。松手、冷却和账号授权条件保持不变。

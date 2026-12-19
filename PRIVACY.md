@@ -24,6 +24,6 @@
 
 GitHub 解压版默认定期向 GitHub 查询本项目的最新公开版本，在浏览器本地缓存检查时间、版本号和检查结果。可在控制台顶部的更新窗口中关闭自动检查。单独运行更新工具时，工具会访问 GitHub 并在有新版本时下载对应的安装包。GitHub 及其下载服务可以接收到 IP 地址等常规网络请求信息，见 [GitHub 隐私声明](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)。检查和下载不会附带相机画面、导入文件、播放页地址、账号信息、指令记录或识别偏好。
 
-商店构建不包含上述 GitHub 更新程序，扩展更新由浏览器及对应商店管理。视动不包含广告或第三方行为分析服务。
+视动不包含广告或第三方行为分析服务。
 
 如需反馈，请使用[项目问题页](https://github.com/beliefone/VisionFlow/issues)。该页面公开可见，请不要提交私人画面、账号凭据或敏感信息。

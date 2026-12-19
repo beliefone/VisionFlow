@@ -97,7 +97,7 @@ def build():
             for file in sorted((root/folder).rglob('*')):
                 if file.is_file() and not file.name.startswith('.') and '__pycache__' not in file.parts:
                     add(file.relative_to(root).as_posix(), file.read_bytes())
-        for name in ['Mac使用说明.txt','Windows使用说明.txt','GUIDE.md','build_extensions.py','prepare_tests.py','Start-Mac.command','preview.py','preview.png','README.md','PRIVACY.md','STORE.md','pack_mac.py']:
+        for name in ['Mac使用说明.txt','Windows使用说明.txt','GUIDE.md','build_extensions.py','prepare_tests.py','Start-Mac.command','preview.py','preview.png','README.md','PRIVACY.md','pack_mac.py']:
             data=(root/name).read_bytes()
             add(name,data if name.endswith('.png') else data.replace(b'\r\n',b'\n'))
         add('VisionFlow.html',offline().encode())

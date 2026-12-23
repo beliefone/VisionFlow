@@ -12,7 +12,7 @@ function run(fn,enabled,hold=850,duration=3000){
 const smile={mouthSmileLeft:.91,mouthSmileRight:.93};
 const hand=(label,x=.5,score=.85)=>({label,x,score});
 test('旧设置、微笑、撇嘴、点头和摇头均不再产生指令',()=>{
-  assert.equal(commands.length,7);
+  assert.equal(commands.length,8);
   assert.ok(commands.every(([mode])=>mode==='hand'));
   for(const axis of ['pitch','yaw'])for(const face of [smile,{mouthFrownLeft:.9,mouthFrownRight:.9}]){
     const e=new Fusion();

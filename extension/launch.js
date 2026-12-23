@@ -4,7 +4,7 @@ importScripts('updates.js');
 const current=async()=> (await chrome.storage.session.get('camera')).camera;
 const message=(tabId,data)=>chrome.tabs.sendMessage(tabId,{type:'visionflow',...data});
 const camera=(run,op,extra={})=>chrome.runtime.sendMessage({channel:'vf-camera',op,session:run.id,...extra});
-const ui=(run,status,deniedAction)=>message(run.tabId,{action:'quick',status,social:run.social,nodOnly:!!run.nodOnly,deniedAction});
+const ui=(run,status,deniedAction)=>message(run.tabId,{action:'quick',status,social:run.social,allowOK:run.allowOK,nodOnly:!!run.nodOnly,deniedAction});
 const cameraURL=chrome.runtime.getURL('offscreen.html');
 const hasCamera=async()=> !!chrome.offscreen?.createDocument && (await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT'],documentUrls:[cameraURL]})).length>0;
 async function badge(text,title){
@@ -47,7 +47,8 @@ chrome.contextMenus.onClicked.addListener(info=>{
   if(info.menuItemId==='vf-panel')serial(()=>openPanel());
 });
 async function startQuick(tab,retry){
-  const run={id:crypto.randomUUID(),tabId:tab.id,windowId:tab.windowId,site:vfSite(tab.url),social:false};
+  const run={id:crypto.randomUUID(),tabId:tab.id,windowId:tab.windowId,site:vfSite(tab.url),social:false,allowOK:false};
+  run.allowOK=await vfOKEnabled(run.site,false);
   const probe=await message(tab.id,{action:'probe'}).catch(()=>null);
   if(probe!=='已连接'){
     const why=probe||'请先刷新视频页，再点视动图标';
@@ -66,7 +67,7 @@ async function startQuick(tab,retry){
       justification:'用户点击视动后在本机识别摄像头动作，无需保持控制台可见'
     });
     const result=await Promise.race([
-      camera(run,'start',{site:run.site,deviceId:retry?.deviceId}),
+      camera(run,'start',{site:run.site,allowOK:run.allowOK,deviceId:retry?.deviceId}),
       new Promise(resolve=>setTimeout(()=>resolve({error:'TimeoutError',cameraError:true,detail:'摄像头或模型启动超时'}),15000))
     ]);
     if(!result?.ok){
@@ -83,7 +84,7 @@ async function startQuick(tab,retry){
     if((await current())?.id!==run.id)return;
     if(!(await chrome.tabs.get(tab.id)).active)return stopQuick(run);
     if(result.nodOnly){
-      run.nodOnly=true;
+      run.nodOnly=true;run.allowOK=false;
       await chrome.storage.session.set({camera:run});
     }
     await ui(run,'on');
@@ -146,15 +147,18 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
         if(active?.id!==m.session)return;
         active.nodOnly=m.nodOnly===true;
         active.social=false;
+        active.allowOK=await vfOKEnabled(active.site,active.nodOnly);
+        await camera(active,'social',{allow:false,allowOK:active.allowOK});
         await chrome.storage.session.set({camera:active});
         await ui(active,'on');
       });
       if(m.op==='handCue')return message(run.tabId,{action:'quick',status:'hand',cue:m.cue});
       if(m.op==='denied')return run.site?.social?ui(run,'denied',m.action):true;
-      if(m.op!=='action'||!['like','save','clearSocial','next','prev','play','pause'].includes(m.action))return;
+      if(m.op!=='action'||!['like','save','clearSocial','notInterested','next','prev','play','pause'].includes(m.action))return;
       const tab=await chrome.tabs.get(run.tabId);
       const latest=await current();
       if(latest?.id!==run.id || !!latest.nodOnly!==!!m.nodOnly || (latest.nodOnly && m.action!=='next') || (!latest.social && ['like','save','clearSocial'].includes(m.action)))return;
+      if(m.action==='notInterested' && (!latest.allowOK || !latest.site?.social || !vfSite(tab.url)?.social))return;
       if(tab.active)return message(run.tabId,{action:m.action,away:!!m.away});
     }).then(status=>reply(status??true),()=>{reply(false);serial(async()=>{
       const run=await current();if(run?.id===m.session)await stopQuick(run);
@@ -175,9 +179,14 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
       (sender.url?.split('?')[0]===base+'index.html' && m.session===run.id))){
       if(m.op==='panel')await openPanel();
       if(m.op==='stop')await stopQuick(run);
-      if((m.op==='social' || m.op==='disableSocial') && run.site?.social && !run.nodOnly){
-        run.social=m.op==='social' && !run.social;
-        await camera(run,'social',{allow:run.social});
+      if(['social','toggleOK','resetSocial'].includes(m.op) && run.site?.social && !run.nodOnly){
+        if(m.op==='toggleOK'){
+          run.allowOK=!run.allowOK;
+          await chrome.storage.local.set({okEnabled:run.allowOK});
+        }
+        else if(m.op==='social')run.social=!run.social;
+        else {run.social=false;run.allowOK=true}
+        await camera(run,'social',{allow:run.social,allowOK:run.allowOK});
         await chrome.storage.session.set({camera:run});
         await ui(run,'on');
       }

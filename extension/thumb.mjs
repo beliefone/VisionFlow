@@ -19,7 +19,7 @@ export class ThumbRecovery {
     this.last=t;this.width=width;this.height=height;
     const h=primary.hand;
     if(!width||!height||t<this.next||
-        (h&&(h.label!=='None'||h.direction||h.open||h.victory)))return;
+        (h&&(h.label!=='None'||h.direction||h.open||h.victory||poseEvidence(primary.points)?.ok)))return;
     const ratio=this.ratio;
     this.next=t+260;
     // The third pass checks the whole image in the opposite handedness.

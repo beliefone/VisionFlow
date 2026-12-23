@@ -39,7 +39,7 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
         if state['frames']>=3:break
         time.sleep(.2)
     print('camera',state,flush=True)
-    assert state['frames']>=3 and not state['social']
+    assert state['frames']>=3 and not state['social'] and state['allowOK']
     assert state['hold']==850 and state['pointCooldown']==400 and state['gestureCooldown']==1000
     assert page.evaluate("!document.querySelector('video').paused")
     try:page.wait_for_function('window.pauses===1',timeout=14500)
@@ -98,6 +98,14 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     assert sw.evaluate(status)['playbackAssist']
     assert not sw.evaluate(status)['autoPause']
     assert sw.evaluate(status)['fingerLevel']=='light'
+    assert sw.evaluate(status)['allowOK']
+    panel.click('#quickOK')
+    panel.wait_for_selector('#quickOK:text("开启不感兴趣")')
+    assert not sw.evaluate(status)['allowOK']
+    assert sw.evaluate("async()=> (await chrome.storage.local.get('okEnabled')).okEnabled") is False
+    panel.click('#quickOK')
+    panel.wait_for_selector('#quickOK:text("关闭不感兴趣")')
+    assert sw.evaluate(status)['allowOK'] and not sw.evaluate(status)['social']
     panel.click('#quickSocial')
     panel.wait_for_selector('#quickSocial:text("关闭点赞收藏")',timeout=3500)
     sw.evaluate('openPanel()')
@@ -131,6 +139,8 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     reopened.select_option('#overlayMode','hidden')
     bar.wait_for(state='detached',timeout=1500)
     assert reopened.is_checked('#playbackAssist')
+    reopened.click('#quickOK')
+    reopened.wait_for_selector('#quickOK:text("开启不感兴趣")')
     reopened.select_option('#controlMode','nod')
     for _ in range(30):
         if sw.evaluate("async()=> (await current()).nodOnly"):break
@@ -138,25 +148,32 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     assert sw.evaluate("async()=> (await current()).nodOnly")
     assert sw.evaluate(status)['controlMode']=='nod' and not sw.evaluate(status)['social']
     assert reopened.locator('#quickSocial').is_hidden() and reopened.locator('#autoPause').is_hidden()
+    assert reopened.locator('#quickOK').is_hidden() and not sw.evaluate(status)['allowOK']
     assert reopened.locator('#nodStatus').is_visible()
     reopened.click('#resetSettings')
     reopened.click('#resetDialog [value=reset]')
     reopened.wait_for_selector('#hint:text("已恢复默认设置")')
     for _ in range(30):
         reset=sw.evaluate(status)
-        if reset['hold']==850 and not reset['social'] and reset['switchAxis']=='horizontal':break
+        if reset['hold']==850 and not reset['social'] and reset['allowOK'] and reset['switchAxis']=='horizontal':break
         time.sleep(.1)
     assert not reset['playbackAssist'] and not reopened.is_checked('#playbackAssist')
     assert reset['controlMode']=='hand' and reopened.input_value('#controlMode')=='hand'
     assert reset['pointCooldown']==400 and reset['gestureCooldown']==1000
-    assert reset['autoPause'] and reset['hold']==850 and not reset['social']
+    assert reset['autoPause'] and reset['hold']==850 and not reset['social'] and reset['allowOK']
     assert reset['fingerLevel']=='sensitive' and reset['switchAxis']=='horizontal'
     assert reset['frames']>record['frames']
     bar.wait_for(state='visible',timeout=2000)
     assert reopened.input_value('#overlayMode')=='all'
+    reopened.click('#quickOK')
+    reopened.wait_for_selector('#quickOK:text("开启不感兴趣")')
     reopened.close()
     assert sw.evaluate(toggle)==[None,'']
     assert not sw.evaluate('hasCamera()')
+    # A manual opt-out survives a new offscreen document and a new session.
+    run,badge=sw.evaluate(toggle)
+    assert badge=='ON' and not run['allowOK'] and not sw.evaluate(status)['allowOK']
+    assert sw.evaluate(toggle)==[None,'']
     # Start from the toolbar with only the saved mode and no open panel.
     setup=b.new_page()
     setup.goto(sw.url.rsplit('/',1)[0]+'/index.html')
@@ -165,7 +182,7 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     page.bring_to_front()
     page.evaluate("document.querySelector('video').play()")
     run,badge=sw.evaluate(toggle)
-    assert badge=='ON' and run['nodOnly'] and not run['social']
+    assert badge=='ON' and run['nodOnly'] and not run['social'] and not run['allowOK']
     state=sw.evaluate(status)
     assert state['controlMode']=='nod' and not state['previewing']
     page.wait_for_timeout(11000)

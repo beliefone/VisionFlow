@@ -6,7 +6,7 @@
 <main>
 <header>
  <svg viewBox="0 0 36 36" width="35" height="35" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M4 8l10 21 6-13m-4-8 4 8 4-8m8 0L22 29"/><circle cx="14" cy="8" r="2" fill="currentColor" stroke="none"/></svg>
- <h1>VisionFlow <span>视动</span></h1><small id="currentVersion">v0.7.9</small>
+ <h1>VisionFlow <span>视动</span></h1><small id="currentVersion">v0.7.12</small>
  <button id="updates" hidden>检查更新</button>
  <button id="guide">动作指南</button>
 </header>
@@ -28,11 +28,11 @@
 <div id="winOptions" hidden><label class="backend">抖音下一条 <select id="winNext"><option value="key">↓ 方向键</option><option value="button">页面按钮</option></select><span>Windows · 不模拟滚轮</span></label></div>
 <div class="output">
 <div><b id="mode">模拟模式</b><small id="target">仅显示识别结果</small></div>
-<button id="quickSocial" hidden></button><button id="lock" hidden>暂停控制</button><button id="connect">连接视频页</button>
+<button id="quickSocial" hidden></button><button id="quickOK" hidden></button><button id="lock" hidden>暂停控制</button><button id="connect">连接视频页</button>
 </div>
 <div id="checks" hidden>
   <button id="tryPrev">试切上一条</button><button id="tryNext">试切下一条</button>
-  <button id="permissions">点赞收藏未开启</button>
+  <button id="permissions">点赞收藏未开启</button><button id="okPermission">不感兴趣未开启</button>
 </div>
 </section>
 <section class="right">
@@ -90,7 +90,7 @@
 <dialog id="resetDialog" aria-labelledby="resetTitle">
 <h2 id="resetTitle">恢复默认设置？</h2>
 <p>关闭播放补判，恢复手势版、左右指向、灵敏档和 850 ms 动作保持，显示全部视频页提示。换片与进度冷却恢复为 400 ms，其他手势为 1000 ms。</p>
-<p>重新开启离屏 10 秒自动暂停（使用人脸和视线检测），关闭手势点赞收藏权限。已点赞和收藏的视频、指令记录都会保留。</p>
+<p>重新开启离屏 10 秒自动暂停（使用人脸和视线检测），开启抖音 OK 手势「不感兴趣」，关闭点赞收藏权限。已点赞和收藏的视频、指令记录都会保留。</p>
 <p>摄像头和推理设备恢复自动选择，下次启动识别时生效。<span id="resetWin" hidden>Windows 抖音下一条恢复为 ↓ 方向键。</span></p>
 <form method="dialog"><button value="cancel" autofocus>取消</button> <button class="primary" value="reset">恢复默认</button></form>
 </dialog>
@@ -98,7 +98,7 @@
 <div id="nodGuide" hidden>
 <p><b>纯享懒人版</b>　面对摄像头自然平视，等显示就绪后，轻轻低头再抬回原位。点一次头只切换一次，保持低头不会连续切换。</p>
 <p>抖音、小红书视频和 YouTube Shorts 切到下一条。普通长视频快进 10 秒。</p>
-<p>这个模式不识别手势，不自动暂停，也不会点赞或收藏。切回手势版可继续使用原来的手势设置。</p>
+<p>这个模式不识别手势，不自动暂停，也不会操作抖音账号。切回手势版可继续使用原来的手势设置。</p>
 </div>
 <div id="handGuide"><p>只让一只手入镜。每次动作后放下手，等冷却结束再操作。</p>
 <p><b>指令冷却时间</b>　控制上一次指令发出后，要等多久才能开始判断下一次。换片与进度可调 0–2000 ms，其他手势可调 0–3000 ms。设为 0 可取消额外等待，仍需放松再做下一次手势。</p>
@@ -106,12 +106,14 @@
 <p><b>播放与暂停</b>　张开手掌暂停，握拳播放。停稳并等待进度条满，再放下手。</p>
 <p><b>竖起拇指点赞</b>　点赞、收藏和取消仅用于抖音。请先在抖音页点击“开启点赞收藏”。默认保持时间下，稳定的点赞最快约 0.53 秒，拇指向下最快约 0.63 秒。握拳和比 V 在连续确认后也能提前响应。将动作保持调至 900 毫秒或以上可关闭提前确认。</p>
 <p><b>比 V 收藏</b>　开启点赞收藏后先放下手一秒，再分开伸直食指和中指，其余手指收起。保持至进度条满。已收藏的视频会跳过。</p>
+<p><b>OK 手势 · 不感兴趣</b>　抖音手势版默认开启，可在控制条关闭，下次连接沿用你的选择。先放下手一秒。掌心朝向镜头，拇指和食指指尖相碰成圈，其他三指伸直，保持到出现提示。每次只操作当前视频，放下手后才能再次触发。</p>
 <p><b>拇指朝下</b>　开启点赞收藏后，握住其他四指，拇指朝下保持至进度条满。一次取消当前视频已有的点赞和收藏。状态不明确的项目会跳过。</p>
 <p>离屏检测仅用于自动暂停。关掉这项设置后只检测手部。返回后需要主动播放。</p>
 </div><div id="mapping"></div></dialog>
 <dialog id="confirm"><h2 id="confirmTitle">连接当前视频页</h2><p>请先关闭弹窗并退出输入框。连接后请保持自然姿态片刻。</p>
 <div id="socialOptions"><label><input type="checkbox" id="social"> 允许手势点赞、收藏和取消这两项</label>
-<p>开启后会操作当前抖音账号。拇指朝下也会取消之前手动添加的点赞和收藏。</p></div>
+<label><input type="checkbox" id="allowOK"> 允许用 OK 手势选择“不感兴趣”（记住选择）</label>
+<p>开启后会操作当前抖音账号。“不感兴趣”会影响视频推荐。拇指朝下也会取消之前手动添加的点赞和收藏。</p></div>
 <form method="dialog"><button value="cancel">取消</button> <button class="primary" value="ok">开始控制</button></form></dialog>
 <script src="sites.js"></script><script type="module" src="app.mjs"></script>
 <script src="updates.js"></script><script type="module" src="update-panel.mjs"></script>

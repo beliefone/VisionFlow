@@ -107,10 +107,12 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     feed.goto('https://www.douyin.com/')
     page.click('#connect')
     page.wait_for_selector('#confirm[open]',timeout=3000)
+    assert page.is_checked('#allowOK') and not page.is_checked('#social')
     page.click('#confirm .primary')
     page.wait_for_selector('#mode:text("已连接抖音")',timeout=3000)
     page.wait_for_selector('#decision:text("可以操作")',timeout=6000)
     assert page.locator('#permissions').inner_text()=='点赞收藏未开启'
+    assert page.locator('#okPermission').inner_text()=='不感兴趣已开启'
     page.select_option('#fingerLevel','light')
     assert page.locator('#mode').inner_text()=='控制已暂停'
     page.select_option('#fingerLevel','sensitive')
@@ -143,8 +145,10 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     feed.wait_for_function("document.querySelector('video').parentElement.dataset.awemeId==='101'")
     page.click('#permissions')
     page.check('#social')
+    page.uncheck('#allowOK')
     page.click('#confirm .primary')
     page.wait_for_selector('#permissions:text("点赞收藏已开启")')
+    assert page.evaluate("async()=> (await chrome.storage.local.get('okEnabled')).okEnabled") is False
     page.wait_for_selector('#decision:text("可以操作")')
     page.screenshot(path=cache/'live.png',full_page=True)
     # Replay deterministic recognition signals through the real controller and message channel.
@@ -226,12 +230,92 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     page.evaluate("hand=>{window.replayHandFrame={hand}}",down)
     page.wait_for_selector('.event:has-text("拇指朝下"):has-text("点赞已取消 · 收藏已取消")',timeout=6000)
     assert page.evaluate(command,'clearSocial')=='未点赞 · 未收藏'
+    feed.evaluate("""()=>{
+      window.feedbackClicks=0;
+      const player=document.querySelector('video').parentElement;
+      player.insertAdjacentHTML('beforeend','<button data-e2e="video-player-more">更多</button>');
+      const more=player.lastChild;
+      more.onclick=()=>{
+        const menu=document.createElement('div');
+        menu.setAttribute('role','menu');
+        menu.innerHTML='<button>举报</button><button>对作者不感兴趣</button><button><span>不感兴趣</span><kbd>R</kbd></button>';
+        menu.onclick=e=>{window.feedbackClicks+=e.target.closest('button')===menu.lastChild?1:100;menu.remove()};
+        document.body.append(menu);
+      };
+    }""")
+    page.evaluate("""async ()=>{
+      const {indexTip}=await import('./engine.mjs');
+      const points=[[50,88],[42,78],[32,70],[25,62],[21,50],[41,59],[34,43],[25,42],[22,49],
+        [50,56],[50,39],[50,27],[50,15],[59,58],[61,41],[63,31],[65,22],[67,63],[72,51],[76,44],[80,37]]
+        .map(([x,y])=>({x:x/100,y:y/100}));
+      const hand={...indexTip(points,'None',.9),label:'None',x:.5,y:.56};
+      window.replayHandFrame=window.okFrame={points,hand};
+    }""")
+    page.wait_for_selector('.event:has-text("OK 手势"):has-text("未授权")',timeout=6000)
+    assert feed.evaluate('window.feedbackClicks')==0
+    page.evaluate("window.replayHandFrame={}")
+    page.click('#okPermission')
+    assert not page.is_checked('#allowOK')
+    page.uncheck('#social')
+    page.check('#allowOK')
+    page.click('#confirm .primary')
+    page.wait_for_selector('#decision:text("可以操作")')
+    page.evaluate("window.replayHandFrame=window.okFrame")
+    page.wait_for_selector('.event:has-text("OK 手势"):has-text("已点击")',timeout=6000)
+    page.wait_for_timeout(1500)
+    assert feed.evaluate('window.feedbackClicks')==1
+    page.evaluate("window.replayHandFrame={}")
+    feed.evaluate("""()=>{
+      const more=document.querySelector('[data-e2e="video-player-more"]');
+      more.onmouseover=()=>{more.parentElement.dataset.awemeId++;more.click()};
+    }""")
+    assert '未执行' in page.evaluate(command,'notInterested')
+    assert feed.evaluate('window.feedbackClicks')==1
+    feed.evaluate("""()=>{
+      const more=document.querySelector('[data-e2e="video-player-more"]');
+      more.onmouseover=more.onclick=null;
+      more.removeAttribute('data-e2e');
+      more.parentElement.insertAdjacentHTML('beforeend','<div data-e2e="feed-desc">不感兴趣</div>');
+      more.onmouseover=()=>{
+        const menu=document.createElement('div');
+        menu.innerHTML='<div>举报</div><div><span>不感兴趣</span></div>';
+        menu.onclick=e=>{window.feedbackClicks+=e.target.tagName==='SPAN'?1:100;menu.remove()};
+        document.body.append(menu);
+      };
+    }""")
+    assert '已点击' in page.evaluate(command,'notInterested')
+    assert feed.evaluate('window.feedbackClicks')==2
+    # The live recommendation feed uses an unlabelled div and a nested menu.
+    feed.evaluate("""()=>{
+      const root=document.querySelector('video').parentElement;
+      root.insertAdjacentHTML('beforeend','<div data-e2e="video-play-more"><svg width="40" height="40"></svg></div>');
+      const more=root.lastChild;
+      more.onclick=()=>{
+        more.onclick=null;
+        more.insertAdjacentHTML('beforeend','<div><div><div>推荐</div><div data-e2e="video-player-no-like"><div>不感兴趣</div></div><div>举报</div></div></div>');
+        more.lastChild.onclick=e=>{
+          window.feedbackClicks+=e.target.dataset.e2e==='video-player-no-like'?1:100;
+          root.dataset.awemeId++;
+          more.remove();
+        };
+      };
+    }""")
+    assert page.evaluate(command,'notInterested')=='已点击，视频已切换'
+    assert feed.evaluate('window.feedbackClicks')==3
+    feed.evaluate("""()=>{
+      const root=document.querySelector('video').parentElement;
+      root.insertAdjacentHTML('beforeend','<button disabled>不感兴趣</button><button>不感兴趣</button>');
+      root.onclick=()=>window.feedbackClicks+=100;
+    }""")
+    assert '未执行' in page.evaluate(command,'notInterested')
+    assert feed.evaluate('window.feedbackClicks')==3
     feed.locator('#editor').focus()
     assert page.evaluate(command,'next')=='输入中或弹窗未关闭'
     feed.locator('#editor').evaluate('el=>el.blur()')
     feed.evaluate("document.body.appendChild(document.createElement('dialog')).showModal()")
     assert page.evaluate(command,'next')=='输入中或弹窗未关闭'
     assert page.evaluate(command,'clearSocial')=='输入中或弹窗未关闭'
+    assert page.evaluate(command,'notInterested')=='输入中或弹窗未关闭'
     assert feed.evaluate('[window.likes,window.saves,window.next,window.prev]')==[3,2,2,3]
     assert page.locator('#mode').inner_text()=='已连接抖音'
     page.click('#camera')
@@ -256,6 +340,7 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     assert page.input_value('#gestureCooldown')=='1550' and page.input_value('#switchAxis')=='vertical'
     page.click('#guide')
     mapping=page.locator('#mapping').inner_text()
+    assert 'OK 手势' in mapping and '不感兴趣' in mapping
     assert '食指向下' in mapping and '食指向上' in mapping and '食指向左' not in mapping
     page.click('#help button')
     page.click('#demo')

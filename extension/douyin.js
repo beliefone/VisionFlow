@@ -31,7 +31,7 @@
     });
   }
   let notice,timer,overlayMode;
-  const names={quick:'提示',next:'下一条',prev:'上一条',play:'播放',pause:'暂停',like:'点赞',save:'收藏',clearSocial:'取消点赞和收藏'};
+  const names={notInterested:'不感兴趣',quick:'提示',next:'下一条',prev:'上一条',play:'播放',pause:'暂停',like:'点赞',save:'收藏',clearSocial:'取消点赞和收藏'};
   function feedback(action,status){
     if(overlayMode!=='all' || !names[action] || document.visibilityState!=='visible')return;
     if(!notice?.isConnected){
@@ -98,15 +98,16 @@
     renderCue();
     placeStrip();
   });
-  function quickStatus({status,social,nodOnly,deniedAction,cue}){
+  function quickStatus({status,social,allowOK,nodOnly,deniedAction,cue}){
     if(status==='hand'){
       lastCue=cue||'';
       renderCue();
       return;
     }
     if(status==='denied'){
-      feedback(deniedAction,'请点“开启点赞收藏”，放松后再试');return;
+      feedback(deniedAction,deniedAction==='notInterested'?'请点“开启不感兴趣”，放松后再试':'请点“开启点赞收藏”，放松后再试');return;
     }
+    if(status!=='on' || !allowOK)feedbackEpoch++;
     strip?.remove();
     strip=handHint=null;lastCue='';
     if(status==='off'){watching=false;trail.length=0;position=-1;backUntil=0;manualInput++;return}
@@ -129,7 +130,10 @@
       panel.append(b);
     };
     if(status==='on')control('控制台','panel');
-    if(status==='on' && !nodOnly && vfSite(location.href)?.social)control(social?'关闭点赞收藏':'开启点赞收藏','social');
+    if(status==='on' && !nodOnly && vfSite(location.href)?.social){
+      control(social?'关闭点赞收藏':'开启点赞收藏','social');
+      control(allowOK?'关闭不感兴趣':'开启不感兴趣','toggleOK');
+    }
     control('停止','stop');
     handHint=document.createElement('div');
     handHint.hidden=true;
@@ -175,11 +179,11 @@
   // This tab only. Store clip identities, not DOM nodes, and forget them on reload.
   const trail=[],nodeIds=new WeakMap(),route={};
   let position=-1,serial=0,navigating=false,watching=false,playTimer;
-  let manualInput=0,backUntil=0;
+  let manualInput=0,backUntil=0,feedbackEpoch=0,choosingFeedback=false;
   for(const type of ['keydown','wheel','pointerdown','touchstart','visibilitychange']){
     document.addEventListener(type,e=>{
       if(!e.isTrusted)return;
-      if(navigating)manualInput++;
+      if(navigating || choosingFeedback)manualInput++;
       // A manual Up at the beginning of our history reveals an older clip.
       // Returning to the original clip with Next must not look like a reversal.
       if(!watching)return;
@@ -394,6 +398,75 @@
     await sleep(160);
     return video.isConnected && Math.abs(video.currentTime-to)<1?'已跳至 '+Math.floor(to)+' 秒':'未确认进度变化';
   }
+  // Only accept an exact menu label, never a caption, comment or related
+  // option such as “对作者不感兴趣”. Douyin can mount the menu outside the feed.
+  const menuScope='[role="menu"],[role="menuitem"],[data-e2e*="more"],[class*="popover"],[class*="dropdown"],[class*="menu" i]';
+  function feedbackOptions(root,trigger){
+    const options=new Set();
+    const controlled=document.getElementById(trigger?.getAttribute('aria-controls')||'');
+    const add=el=>{
+      if(!visible(el) || el.closest('a,input,textarea,[contenteditable=true],[role=status],[data-e2e*="comment"],[data-e2e*="desc"]'))return;
+      const owner=el.closest('[data-e2e="feed-active-video"]');
+      if(owner && owner!==root)return;
+      const button=el.closest('[data-e2e="video-player-no-like"],button,[role=menuitem],[role=button]');
+      const menu=el.closest(menuScope) || controlled?.contains(el);
+      const direct=button || el.matches('[aria-label="不感兴趣"],[title="不感兴趣"]');
+      if(!trigger && !(root.contains(el) && (direct || menu)))return;
+      // Some menus use only plain divs. Require a nearby sibling action
+      // before accepting unmarked text newly shown by the More control.
+      if(!menu && !(root.contains(el) && direct)){
+        let group=el.parentElement;
+        for(let depth=0;depth<3 && group && !group.innerText?.includes('举报');depth++)group=group.parentElement;
+        if(!group?.innerText?.includes('举报') || group.innerText.length>180 || group===document.body || group===root)return;
+      }
+      const target=button||el;
+      const label=target.getAttribute('aria-label') || target.title || target.innerText;
+      if(/^不感兴趣(?:\s*R)?$/i.test(label?.trim()) &&
+          target.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))options.add(target);
+    };
+    for(const el of document.querySelectorAll('[data-e2e="video-player-no-like"],[aria-label="不感兴趣"],[title="不感兴趣"]'))add(el);
+    const matches=document.evaluate('//body//text()[normalize-space(.)="不感兴趣"]',
+      document,null,XPathResult.ORDERED_NODE_SNAPSHOT_TYPE,null);
+    for(let i=0;i<matches.snapshotLength;i++)add(matches.snapshotItem(i).parentElement);
+    return [...options];
+  }
+  async function chooseFeedback(root,sameClip){
+    const input=manualInput,epoch=feedbackEpoch;
+    const valid=()=>input===manualInput && epoch===feedbackEpoch && !document.hidden &&
+      !editing() && !navigating && sameClip();
+    const disabled=el=>el.closest('[disabled],[aria-disabled=true],[inert]');
+    let options=feedbackOptions(root);
+    if(!options.length){
+      let more=find(root,'[data-e2e="video-play-more"],[data-e2e="video-player-more"],[data-e2e="feed-more-icon"],[data-e2e="feed-more"]');
+      if(!more){
+        const buttons=[...root.querySelectorAll('button,[role=button],[aria-label="更多"],[title="更多"],[aria-label="更多操作"],[title="更多操作"]')]
+          .filter(el=>visible(el) && !el.closest('a,[data-e2e*="comment"],[data-e2e*="desc"]') &&
+            /^更多(?:操作)?$/.test((el.getAttribute('aria-label')||el.title||el.innerText)?.trim()));
+        if(buttons.length===1)more=buttons[0];
+      }
+      if(!more || disabled(more))return '未找到可用的更多按钮，未执行';
+      const trigger=more.closest('button,[role=button]')||more;
+      const before=new Set(feedbackOptions(root,trigger));
+      trigger.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
+      for(let i=0;i<12;i++){
+        await sleep(80);
+        if(!valid())return '页面或操作已变化，未执行';
+        options=feedbackOptions(root,trigger).filter(el=>!before.has(el));
+        if(options.length)break;
+        if(i===2 && root.contains(trigger) && !disabled(trigger) && trigger.getAttribute('aria-expanded')!=='true')
+          trigger.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));
+      }
+    }
+    if(options.length!==1 || disabled(options[0]) || !valid())return '无法确定不感兴趣选项，未执行';
+    options[0].click();
+    // Douyin normally advances automatically. Only observe, never send Next.
+    for(let i=0;i<10;i++){
+      await sleep(100);
+      if(document.hidden || input!==manualInput || epoch!==feedbackEpoch)break;
+      if(!sameClip() && feed() && currentVideo(feed()))return '已点击，视频已切换';
+    }
+    return '已点击，请核对页面';
+  }
   async function run(action){
     if(document.visibilityState!=='visible')return '视频标签页不可见';
     if(editing())return '输入中或弹窗未关闭';
@@ -415,6 +488,7 @@
     }
     if(action==='play'){await video.play();return '正在播放'}
     if(action==='next'||action==='prev'){
+      feedbackEpoch++;
       if(navigating)return '正在切换，请稍候';
       navigating=true;
       clearTimeout(playTimer);
@@ -425,9 +499,16 @@
       }
       finally{navigating=false}
     }
-    if(!['like','save','clearSocial'].includes(action)||root===document)return '未找到活动视频区域';
-    const item=clipKey(root)||video.currentSrc;
-    const sameClip=()=>feed()===root && currentVideo(root)===video && (clipKey(root)||video.currentSrc)===item;
+    if(!['like','save','clearSocial','notInterested'].includes(action)||root===document)return '未找到活动视频区域';
+    const item=clipKey(root,video)||video.currentSrc||video.getAttribute('src');
+    const sameClip=()=>feed()===root && currentVideo(root)===video &&
+      (clipKey(root,video)||video.currentSrc||video.getAttribute('src'))===item;
+    if(action==='notInterested'){
+      if(navigating || choosingFeedback)return '正在操作，请稍候';
+      choosingFeedback=true;
+      try{return await chooseFeedback(root,sameClip)}
+      finally{choosingFeedback=false}
+    }
     if(action!=='clearSocial')return setSocial(root,video,action,true,sameClip);
     // Both clicks start on the original clip. Check identity again in case
     // the first click synchronously changes the player or opens a modal.

@@ -63,8 +63,9 @@ body.locked #mode{color:#ffce89}
 @media(max-width:390px){.output button{padding:8px}.output small{font-size:11px}.channel span{font-size:11px}}
 #checks:not([hidden]){display:flex;gap:6px;margin-top:7px}
 #checks button{flex:1;font-size:12px;padding:6px 1px}
-#permissions{color:#ffce89}
-#permissions.allowed{color:var(--lime)}
+#permissions,#okPermission{color:#ffce89}
+#permissions.allowed,#okPermission.allowed{color:var(--lime)}
+#confirm label+label{margin-top:8px}
 #confirm label{display:block;background:#213938;border-radius:9px;padding:12px;color:var(--lime)}
 .sensitivity{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap;margin:0 1px 10px;color:var(--muted);font-size:12px}
 .sensitivity select{color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:4px;margin-left:3px;font:inherit}
@@ -89,7 +90,7 @@ body.locked #mode{color:#ffce89}
 .nodInfo{margin:12px 0 16px;padding:14px 16px;border:1px solid #294942;background:#112523;border-radius:12px}
 .nodInfo b{color:var(--lime);font-weight:600}
 .nodInfo p{font-size:13px;margin:6px 0 10px;color:#c7dcd9;line-height:1.65}
-.nodOnly .attention,.nodOnly #checks:not([hidden]),.nodOnly #quickSocial{display:none}
+.nodOnly .attention,.nodOnly #checks:not([hidden]),.nodOnly #quickSocial,.nodOnly #quickOK{display:none}
 
 #updates{font-size:12px;padding:6px 9px;color:var(--lime)}
 #updates.primary{color:#052d28}

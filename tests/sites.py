@@ -40,6 +40,7 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
         assert send('prev')=='已跳至 20 秒'
         assert send('pause')=='已暂停' and send('play')=='正在播放'
         assert send('like')=='该网站仅支持播放控制'
+        assert send('notInterested')=='该网站仅支持播放控制'
         assert send('pause')=='已暂停'
         page.locator('input').focus()
         assert send('next')=='输入中或弹窗未关闭'
@@ -85,12 +86,13 @@ with TemporaryDirectory() as profile,sync_playwright() as p:
     toggle="""async()=>{const [tab]=await chrome.tabs.query({url:chrome.runtime.getManifest().host_permissions,active:true});
       await serial(()=>toggleQuick(tab));return current()}"""
     run=sw.evaluate(toggle)
-    assert run['site']['seek'] and not run['social']
+    assert run['site']['seek'] and not run['social'] and not run['allowOK']
     with b.expect_page() as event:
         sw.evaluate('openPanel()')
     panel=event.value
     panel.wait_for_selector('#screenLabel:text("实时预览")',timeout=10000)
     assert panel.locator('#quickSocial').is_hidden()
+    assert panel.locator('#quickOK').is_hidden()
     assert '哔哩哔哩' in panel.locator('#mode').inner_text()
     assert '10 秒' in panel.locator('#target').inner_text()
     panel.select_option('#switchAxis','vertical')

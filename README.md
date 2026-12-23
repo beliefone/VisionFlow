@@ -2,9 +2,11 @@
 
 用食指切换短视频。默认向左看上一条、向右看下一条，选「上下指向」后向上看上一条、向下看下一条。普通长视频仍用左右指向后退或快进 10 秒。张掌暂停，握拳播放。摄像头画面在本机处理。
 
-**v0.7.9 正式版**　[Chrome / Edge 完整包](https://github.com/beliefone/VisionFlow/releases/download/v0.7.9/VisionFlow-Chromium-0.7.9.zip) · [Firefox 试用版完整包](https://github.com/beliefone/VisionFlow/releases/download/v0.7.9/VisionFlow-Firefox-0.7.9.zip) · [旧用户更新工具](https://github.com/beliefone/VisionFlow/releases/download/v0.7.9/VisionFlow-Updater.zip)
+**v0.7.12 新增**　抖音手势版默认开启 OK 手势「不感兴趣」。可在控制条关闭，浏览器会记住你的选择。详见[使用指南](GUIDE.md#ok-手势选择不感兴趣)。
 
-**已经安装？** 保留原来的安装目录，按[更新步骤](#更新插件)操作，无需卸载。首次使用请看[安装与启动](#安装与启动)。[版本说明](https://github.com/beliefone/VisionFlow/releases/tag/v0.7.9) · [使用指南](GUIDE.md) · [隐私说明](PRIVACY.md)
+**v0.7.12 正式版**　[Chrome / Edge 完整包](https://github.com/beliefone/VisionFlow/releases/download/v0.7.12/VisionFlow-Chromium-0.7.12.zip) · [Firefox 试用版完整包](https://github.com/beliefone/VisionFlow/releases/download/v0.7.12/VisionFlow-Firefox-0.7.12.zip) · [旧用户更新工具](https://github.com/beliefone/VisionFlow/releases/download/v0.7.12/VisionFlow-Updater.zip)
+
+**已经安装？** 保留原来的安装目录，按[更新步骤](#更新插件)操作，无需卸载。首次使用请看[安装与启动](#安装与启动)。[版本说明](https://github.com/beliefone/VisionFlow/releases/tag/v0.7.12) · [使用指南](GUIDE.md) · [隐私说明](PRIVACY.md)
 
 ## 识别改进
 
@@ -25,7 +27,7 @@ v0.7.8 起用本地小型神经网络复核四向指向。默认灵敏档下，�
 - 抖音、YouTube Shorts 和小红书视频切到下一条。
 - B 站、YouTube 普通视频、腾讯视频和爱奇艺点播页快进 10 秒。
 
-此模式只在本机检测点头。手势、自动暂停和账号操作均停用。切回手势版后，若要操作点赞收藏需重新开启。摄像头帧率低时，试着把动作稍微放慢。
+此模式只在本机检测点头。手势、自动暂停和账号操作均停用。切回手势版后，OK 手势沿用上次设置，点赞收藏需重新开启。摄像头帧率低时，试着把动作稍微放慢。
 
 ## 调整手势和提示
 
@@ -34,7 +36,7 @@ v0.7.8 起用本地小型神经网络复核四向指向。默认灵敏档下，�
 - **换片方向**　默认左指上一条、右指下一条。抖音、小红书视频和 YouTube Shorts 也可选择上指上一条、下指下一条。普通长视频始终用左右指向调整进度。
 - **指令冷却时间**　换片与进度默认 400 ms，其他手势默认 1000 ms。调到 0 可以取消额外等待，仍需放松手势再操作。
 - **视频页提示**　选「全部隐藏」可移除视频上所有视动提示和按钮。后台模式也可选「仅保留控制条」。隐藏后手势仍生效，Chrome 和 Edge 用户可以右键点击扩展图标，选择「打开视动控制台」。单击图标可停止后台识别。
-- **恢复默认设置**　确认后切回手势版并恢复各项默认值，重新开启离屏暂停并关闭手势点赞收藏权限。已点赞和收藏的视频不受影响。
+- **恢复默认设置**　确认后切回手势版并恢复各项默认值，重新开启离屏暂停和抖音 OK 手势「不感兴趣」，关闭点赞收藏权限。已点赞和收藏的视频不受影响。
 
 ## 支持哪些页面
 
@@ -51,7 +53,7 @@ v0.7.8 起用本地小型神经网络复核四向指向。默认灵敏档下，�
 
 ### 第一次从旧版升级
 
-1. 停止识别，找到浏览器当初加载的 `extension` 文件夹。下载[旧用户更新工具](https://github.com/beliefone/VisionFlow/releases/download/v0.7.9/VisionFlow-Updater.zip)，把里面的文件全部解压到 **`extension` 的上一级**。如果解压后多了一层文件夹，请把里面的文件移出来。
+1. 停止识别，找到浏览器当初加载的 `extension` 文件夹。下载[旧用户更新工具](https://github.com/beliefone/VisionFlow/releases/download/v0.7.12/VisionFlow-Updater.zip)，把里面的文件全部解压到 **`extension` 的上一级**。如果解压后多了一层文件夹，请把里面的文件移出来。
 
    ```text
    原安装目录/
@@ -100,11 +102,12 @@ Brave、Opera、Vivaldi 可以尝试同一个 Chromium 包。后台识别需要�
 | 握拳 | 播放 | 握拳停稳，等进度条满 |
 | 竖拇指 | 抖音点赞 | 等进度条满 |
 | 比 V | 抖音收藏 | 伸直并分开食指和中指 |
+| OK 手势 | 抖音不感兴趣 | 掌心朝镜头，拇指和食指指尖碰成圈，其他三指伸直，保持到出现提示 |
 | 拇指朝下 | 同时取消抖音点赞和收藏 | 会取消此前手动添加的项目 |
 
 只让一只手入镜。指向时只伸出食指，其余手指收起。每次只触发一次，收回食指或放下手再做下一次。滑动、挥手不会换片。
 
-> **抖音账号操作默认关闭。** 在页面右上角或控制台点「开启点赞收藏」后才会实际操作账号，小窗模式在连接时勾选授权。状态无法确定的项目会跳过。其他网站只提供播放控制。
+> **OK 手势会影响抖音推荐。** 如不需要，在页面右上角或控制台点「关闭不感兴趣」，小窗模式连接时可取消勾选。点赞、收藏和取消这两项仍需单独开启。状态无法确定的项目会跳过。其他网站只提供播放控制。
 
 ## 设置与常见问题
 

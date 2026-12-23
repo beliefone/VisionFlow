@@ -30,6 +30,13 @@ function vfAction(site,action,fallback){
   return fallback;
 }
 
+// Only the Douyin hand mode uses this preference. Likes and saves remain session-only.
+async function vfOKEnabled(site,nodOnly){
+  if(!site?.social || nodOnly)return false;
+  const prefs=await vfAPI.storage.local.get('okEnabled');
+  return prefs.okEnabled!==false;
+}
+
 // The controls and content scripts share this preference across all sites.
 function vfWatchOverlay(render){
   const storage=vfAPI.storage.local;

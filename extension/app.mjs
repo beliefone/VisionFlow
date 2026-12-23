@@ -11,8 +11,8 @@ function showCamera(label=''){
 const ctx=document.querySelector('canvas').getContext('2d'), W=848,H=526;
 const engine=new Fusion(), enabled={hand:true}, logs=[];
 let site=null;
-let kind='', gen=0, url, stream, models, modelPromise, raf, vfc, target=null, canSocial=false;
-let modelBackend;
+let kind='', gen=0, url, stream, models, modelPromise, raf, vfc, target=null, canSocial=false, canOK=false;
+let modelBackend,okEnabled=true;
 let mirror=null,previewChannel,heartbeat;
 let locked=false, revision=0, lastResult=-Infinity;
 const isExtension=!!vfAPI?.runtime?.id;
@@ -20,7 +20,14 @@ const panelOnly=isExtension && !vfAPI.runtime.getManifest().permissions.includes
 const actionName=action=>vfAction(site,action,actions[action]);
 const nodOnly=()=>$('controlMode').value==='nod';
 const nodHint='自然平视约半秒，轻轻低头再回正。';
-const targetLabel=()=>nodOnly()?'仅点头 · '+actionName('next'):site?.seek?'后退 / 快进 10 秒':canSocial?'允许点赞和收藏':'仅播放与切换';
+const targetLabel=()=>nodOnly()?'仅点头 · '+actionName('next'):site?.seek?'后退 / 快进 10 秒':canOK?(canSocial?'抖音互动已开启':'允许不感兴趣'):canSocial?'允许点赞和收藏':'仅播放与切换';
+const permitted=action=>action==='notInterested'?canOK:!isSocial(action)||canSocial;
+function renderPermissions(){
+  $('permissions').classList.toggle('allowed',canSocial);
+  show('permissions',canSocial?'点赞收藏已开启':'点赞收藏未开启');
+  $('okPermission').classList.toggle('allowed',canOK);
+  show('okPermission',canOK?'不感兴趣已开启':'不感兴趣未开启');
+}
 
 function releaseModels(){
   modelPromise?.then(m=>m.close(),()=>{});
@@ -73,11 +80,10 @@ function showMode(){
   document.body.classList.toggle('nodOnly',nod);
   $('handControls').hidden=$('handGuide').hidden=nod;
   $('nodControls').hidden=$('nodGuide').hidden=!nod;
-  if(nod){
-    canSocial=false;
-    $('social').checked=false;
-    show('permissions','点赞收藏未开启');
-    $('permissions').classList.remove('allowed');
+  if(nod || target!==null){
+    if(nod)canSocial=false;
+    canOK=!nod && !!site?.social && okEnabled;
+    renderPermissions();
   }
   if(mirror || target!==null)show('target',targetLabel());
   if(!kind || kind==='demo'){
@@ -91,6 +97,10 @@ $('backend').onchange=()=>{
   if(!saveSettings())setHint('当前设置无法保存，关闭窗口后失效。');
 };
 if(isExtension){
+  okEnabled=(await vfAPI.storage.local.get('okEnabled')).okEnabled!==false;
+  vfAPI.storage.local.onChanged.addListener(changes=>{
+    if(changes.okEnabled)okEnabled=changes.okEnabled.newValue!==false;
+  });
   const overlay=$('overlayMode');
   if(panelOnly)overlay.querySelector('[value=controls]').remove();
   const displayOverlay=mode=>{
@@ -140,7 +150,7 @@ function settingsChanged(){
   return saved;
 }
 function detach(){
-  target=null;site=null;canSocial=false;engine.reset();locked=false;resetDecision();showGestureSettings();
+  target=null;site=null;canSocial=canOK=false;engine.reset();locked=false;resetDecision();showGestureSettings();
   $('checks').hidden=true;$('lock').hidden=true;document.body.classList.remove('locked');
   document.body.classList.remove('live');show('mode','模拟模式');
   show('target','仅显示识别结果');show('connect',isExtension?'连接视频页':'连接说明');
@@ -167,22 +177,27 @@ function confirmAccess(id,destination=site){
   if(dialog.open)return;
   show('confirmTitle','连接'+destination.name);
   $('socialOptions').hidden=nodOnly()||!destination.social;
+  $('allowOK').checked=!nodOnly() && !!destination.social && (target===null?okEnabled:canOK);
   $('social').checked=canSocial;dialog.returnValue='cancel';
   dialog.onclose=()=>{
     if(dialog.returnValue!=='ok'||rev!==revision)return;
     target=id;site=destination;showGestureSettings();canSocial=!nodOnly() && !!site.social && $('social').checked;
-    $('permissions').hidden=!site.social;
+    canOK=!nodOnly() && !!site.social && $('allowOK').checked;
+    if(!nodOnly() && site.social && okEnabled!==canOK){
+      okEnabled=canOK;
+      vfAPI.storage.local.set({okEnabled}).catch(()=>setHint('不感兴趣设置未保存，本次连接仍生效。'));
+    }
+    $('permissions').hidden=$('okPermission').hidden=!site.social;
     show('tryPrev',site.seek?'后退 10 秒':'试切上一条');
     show('tryNext',site.seek?'快进 10 秒':'试切下一条');
     document.body.classList.add('live');
     show('target',targetLabel());show('connect','断开');
-    $('permissions').classList.toggle('allowed',canSocial);
-    show('permissions',canSocial?'点赞收藏已开启':'点赞收藏未开启');
+    renderPermissions();
     $('checks').hidden=$('lock').hidden=false;suspend(false);
   };
   dialog.showModal();
 }
-$('permissions').onclick=()=>{
+$('okPermission').onclick=$('permissions').onclick=()=>{
   if(target===null)return;
   suspend(true);
   confirmAccess(target);
@@ -258,23 +273,20 @@ resetDialog.onclose=async()=>{
   const button=$('resetSettings');
   button.disabled=true;
   try{
+    okEnabled=true;
     applySettings();showMode();
     axisSelect.value='horizontal';level.value='sensitive';
     $('winNext').value='key';
-    $('social').checked=false;
-    canSocial=false;
-    if(target!==null){
-      show('target',targetLabel());
-      show('permissions','点赞收藏未开启');
-      $('permissions').classList.remove('allowed');
-    }
+    canSocial=false;canOK=!!site?.social;
+    renderPermissions();
+    if(target!==null)show('target',targetLabel());
     showGestureSettings();
     const saved=settingsChanged();
     localStorage.removeItem('vf-switchAxis');
     localStorage.removeItem('vf-fingerLevel');
     cameras.reset();
-    if(mirror?.site.social)await controlQuick('disableSocial');
-    if(isExtension)await vfAPI.storage.local.remove(['winNext','overlayMode']);
+    if(isExtension)await vfAPI.storage.local.remove(['winNext','overlayMode','okEnabled']);
+    if(mirror?.site.social)await controlQuick('resetSocial');
     if(!saved)throw Error('Settings not saved');
     setHint('已恢复默认设置。'+(target!==null?'点击「恢复控制」继续。':kind?'设备选择下次启动时生效。':''));
   }catch{
@@ -310,7 +322,7 @@ $('export').onclick=()=>{
 };
 async function resolve({action,events},reported){
   const rev=revision;lastResult=performance.now();
-  const name=actionName(action)||'指令冲突', symbols={like:'♡',next:'↓',prev:'↑',save:'☆',clearSocial:'↶',play:'▷',pause:'Ⅱ'};
+  const name=actionName(action)||'指令冲突', symbols={notInterested:'⊘',like:'♡',next:'↓',prev:'↑',save:'☆',clearSocial:'↶',play:'▷',pause:'Ⅱ'};
   const fromNod=events[0]?.mode==='head';
   const entry=[new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,-1),
     labels[kind],events.map(e=>e.name).join(' + '),name,'仅模拟',fromNod?'':$('duration').value,
@@ -321,7 +333,7 @@ async function resolve({action,events},reported){
   else if(kind==='camera'&&target!==null){
     if(nodOnly()!==fromNod || (nodOnly() && action!=='next'))return;
     if(isSocial(action)&&!site?.social)entry[4]='仅抖音支持';
-    else if(isSocial(action)&&!canSocial)entry[4]='未授权，点“点赞收藏未开启”';
+    else if(!permitted(action))entry[4]=action==='notInterested'?'未授权，点“不感兴趣未开启”':'未授权，点“点赞收藏未开启”';
     else {
       const token=gen,id=target;entry[4]='发送中';log();
       try{entry[4]=await send(id,action)||'未收到反馈'}
@@ -356,16 +368,17 @@ function renderDecision(state,t,waiting){
     return;
   }
   const candidate=Object.values(rows).filter(r=>r?.progress>0 && r.progress<1 &&
-    ((!mirror && target===null) || canSocial || !isSocial(commandAction(r.name))))
+    ((!mirror && target===null) || permitted(commandAction(r.name))))
     .sort((a,b)=>b.progress-a.progress)[0];
   if(candidate){
     intent.style.setProperty('--progress',candidate.progress*100+'%');
     setDecision(actionName(commandAction(candidate.name)),candidate.name+' · 保持中');return;
   }
-  if(site?.social && (mirror || target!==null) && !canSocial){
-    const blocked=isSocial(commandAction(rows.hand?.name)) && rows.hand;
+  if(site?.social && (mirror || target!==null)){
+    const blocked=!permitted(commandAction(rows.hand?.name)) && rows.hand;
     if(blocked){
-      setDecision('已识别'+blocked.name,mirror?'点“开启点赞收藏”授权':'点“点赞收藏未开启”授权');return;
+      const label=commandAction(blocked.name)==='notInterested'?'不感兴趣':'点赞收藏';
+      setDecision('已识别'+blocked.name,mirror?'点“开启'+label+'”授权':'点“'+label+'未开启”授权');return;
     }
   }
   if(t-lastResult>1800)setDecision(!mirror && target===null?'等待动作':'可以操作',
@@ -525,7 +538,7 @@ async function start(type,file){
           {
             const waiting=engine.arming;
             const state=engine.update(frame,type==='file'?vt*1000:t,enabled,+$('duration').value,
-              {...gestureOptions(),autoPause,allowSocial:target===null||canSocial});
+              {...gestureOptions(),autoPause,allowSocial:target===null||canSocial,allowNotInterested:target===null||canOK});
             displayRows(state.rows);
             if(!locked)renderDecision(state,t,waiting);
           }
@@ -568,7 +581,7 @@ function endPreview(){
   previewChannel.postMessage({op:'hide'});
   previewChannel.close();previewChannel=null;mirror=null;
   $('file').disabled=$('demo').disabled=false;
-  $('quickSocial').hidden=true;
+  $('quickOK').hidden=$('quickSocial').hidden=true;
   document.body.classList.remove('mirroring');
 }
 function showQuick(run){
@@ -583,7 +596,7 @@ function showQuick(run){
     showCamera('正在连接…');
     show('camera','停止后台');$('camera').classList.add('stop');
     show('mode','已连接'+site.name);show('connect','收起控制台');
-    $('quickSocial').hidden=!site.social;
+    $('quickOK').hidden=$('quickSocial').hidden=!site.social;
     $('file').disabled=$('demo').disabled=$('backend').disabled=true;
     setHint('调整后自动生效。收起或关闭小窗，后台识别会继续运行。');
     previewChannel=new BroadcastChannel('vf-panel-'+run.id);
@@ -603,8 +616,9 @@ function showQuick(run){
     };
     requestPreview();heartbeat=setInterval(requestPreview,600);
   }
-  mirror=run;canSocial=!nodOnly() && run.social;
+  mirror=run;canSocial=!nodOnly() && run.social;canOK=!nodOnly() && !!run.allowOK;
   show('target',targetLabel());
+  show('quickOK',canOK?'关闭不感兴趣':'开启不感兴趣');
   show('quickSocial',canSocial?'关闭点赞收藏':'开启点赞收藏');
 }
 if(panelOnly){
@@ -620,6 +634,7 @@ if(panelOnly){
     if(target===id && !tab?.active)stop('视频页已切换。');
   });
 }else if(isExtension){
+  $('quickOK').onclick=()=>controlQuick('toggleOK');
   $('quickSocial').onclick=()=>controlQuick('social');
   document.addEventListener('visibilitychange',requestPreview);
   vfAPI.storage.session.onChanged.addListener(changes=>{

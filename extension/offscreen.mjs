@@ -3,7 +3,7 @@ import {Fusion,switchAxis,readControlSettings} from './engine.mjs';
 import {openCamera,cameraHelp} from './camera.mjs';
 
 // Only the extension worker starts capture. A visible extension popup can request a local preview.
-let site,session,frames=0,social=false,track;
+let site,session,frames=0,social=false,allowOK=false,track;
 const engine=new Fusion();
 const notify=(op,data={})=>chrome.runtime.sendMessage({channel:'vf-worker',op,session,...data});
 function settings(){
@@ -53,6 +53,8 @@ function handCue(state){
     const target=hand.name==='食指向右'?(site?.seek?'向右 → 快进 10 秒':'向右 → 下一条'):(site?.seek?'向左 ← 后退 10 秒':'向左 ← 上一条');
     return target+' · '+Math.round(hand.progress*100)+'%';
   }
+  if(hand.name==='OK 手势')return !site?.social?'':allowOK?
+    'OK · 不感兴趣 · '+Math.round(hand.progress*100)+'%':'OK · 请先开启不感兴趣';
   if(hand.name==='举起手掌')return '张掌 · 保持暂停';
   if(hand.name==='跟踪中')return '已看到手 · 请伸出食指';
   if(!site?.social && ['比 V','竖起拇指','拇指朝下'].includes(hand.name))return '';
@@ -63,7 +65,7 @@ window.addEventListener('storage',()=>{
   const previous=config.controlMode;
   config=settings();activeModels?.resetAssist();engine.arm();
   if(session && previous!==config.controlMode){
-    if(config.controlMode==='nod')social=false;
+    social=allowOK=false;
     notify('mode',{nodOnly:config.controlMode==='nod'}).catch(()=>{});
   }
 });
@@ -107,7 +109,7 @@ async function start(id,deviceId){
       const frame=models.detect(canvas,t,{nodOnly:config.controlMode==='nod',hand:true,thumbRecovery:social,roiHold:config.hold,playbackAssist:config.playbackAssist,attention:config.autoPause,switchAxis:config.switchAxis});
       frames++;count++;
       if(t-startTime>=1000){fps=Math.round(1000*count/(t-startTime));count=0;startTime=t}
-      const state=engine.update(frame,t,undefined,config.hold,{...config,allowSocial:social});
+      const state=engine.update(frame,t,undefined,config.hold,{...config,allowSocial:social,allowNotInterested:allowOK});
       publish(canvas,frame,state,t,models.delegate,fps,Math.round(performance.now()-t));
       const cue=handCue(state);
       if(cue!==lastCue && (state?.pending.length || state?.result?.action==='conflict' || t-cueTime>=(cue?70:240))){
@@ -133,10 +135,15 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   if(m.channel!=='vf-camera'||sender.id!==chrome.runtime.id||sender.tab)return;
   if(m.op==='start' && !session){
     site=m.site;config=settings();
+    allowOK=m.allowOK===true && config.controlMode!=='nod' && !!site?.social;
     start(m.session,m.deviceId).then(reply,e=>reply({error:e.name,detail:e.message}));
     return true;
   }
   if(session!==m.session)return;
-  if(m.op==='social'){social=m.allow===true && config.controlMode!=='nod';activeModels?.resetAssist();engine.arm()}
-  reply({ok:true,frames,social,...config,previewing:performance.now()<watchUntil});
+  if(m.op==='social'){
+    social=m.allow===true && config.controlMode!=='nod';
+    allowOK=m.allowOK===true && config.controlMode!=='nod' && !!site?.social;
+    activeModels?.resetAssist();engine.arm();
+  }
+  reply({ok:true,frames,social,allowOK,...config,previewing:performance.now()<watchUntil});
 });
